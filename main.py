@@ -134,6 +134,8 @@ class Studio:
         self.font = pygame.font.SysFont("segoeui", 18)
         self.small_font = pygame.font.SysFont("segoeui", 14)
         self.world = World()
+        self.undo_stack = []
+        self.redo_stack = []
         self.camera = Camera()
         self.tool = "raise"
         self.brush_radius = 5.0
@@ -250,7 +252,7 @@ class Studio:
 
         pygame.draw.rect(s, (18, 24, 31, 225), (14, HEIGHT - 52, WIDTH - 28, 38), border_radius=6)
         self._text(s, self.status, 28, HEIGHT - 43, self.small_font, (224, 231, 238))
-        self._text(s, "WASD move  Q/E altitude  RMB look  Wheel speed  F5 save  F9 load",
+        self._text(s, "WASD move  Q/E altitude  RMB look  Wheel speed  Ctrl+Z undo  Ctrl+Y redo  F5 save  F9 load",
                    480, 29, self.small_font, (225, 231, 240))
 
         # Upload the 2D editor UI as an OpenGL texture over the 3D viewport.
@@ -342,6 +344,28 @@ class Studio:
             previous_delta = delta
         return None
 
+    def _record_undo(self):
+        self.undo_stack.append(self.world.heights.copy())
+        if len(self.undo_stack) > 100:
+            self.undo_stack.pop(0)
+        self.redo_stack.clear()
+
+    def _undo(self):
+        if not self.undo_stack:
+            self.status = "Nothing to undo."
+            return
+        self.redo_stack.append(self.world.heights.copy())
+        self.world.heights = self.undo_stack.pop()
+        self.status = "Terrain edit undone."
+
+    def _redo(self):
+        if not self.redo_stack:
+            self.status = "Nothing to redo."
+            return
+        self.undo_stack.append(self.world.heights.copy())
+        self.world.heights = self.redo_stack.pop()
+        self.status = "Terrain edit redone."
+
     def _sculpt(self, mx: int, my: int):
         hit = self._ray_ground(mx, my)
         if hit is None: return
@@ -349,6 +373,7 @@ class Studio:
         cx = int(round((hit[0] + half) / GRID_SPACING))
         cz = int(round((hit[2] + half) / GRID_SPACING))
         radius = max(1.0, self.brush_radius / GRID_SPACING)
+        self._record_undo()
         old_center = float(self.world.heights[cz, cx])
         for z in range(max(0, cz - int(radius)), min(GRID_SIZE, cz + int(radius) + 1)):
             for x in range(max(0, cx - int(radius)), min(GRID_SIZE, cx + int(radius) + 1)):
@@ -412,11 +437,15 @@ class Studio:
                         self.brush_strength = min(8.0, self.brush_strength + 0.1)
                     elif event.key in (pygame.K_MINUS, pygame.K_KP_MINUS):
                         self.brush_strength = max(0.1, self.brush_strength - 0.1)
+                    elif event.key == pygame.K_z and event.mod & pygame.KMOD_CTRL:
+                        self._undo()
+                    elif event.key == pygame.K_y and event.mod & pygame.KMOD_CTRL:
+                        self._redo()
                     elif event.key == pygame.K_F5:
                         self.world.save(SAVE_FILE); self.status = f"Saved {SAVE_FILE}"
                     elif event.key == pygame.K_F9:
                         try:
-                            self.world.load(SAVE_FILE); self.status = f"Loaded {SAVE_FILE}"
+                            self.world.load(SAVE_FILE); self.undo_stack.clear(); self.redo_stack.clear(); self.status = f"Loaded {SAVE_FILE}"
                         except Exception as exc:
                             self.status = f"Load failed: {exc}"
                 elif event.type == MOUSEBUTTONDOWN:
