@@ -78,10 +78,15 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         await self.session.handle(self.dm, json.dumps({
             "type": "spawn", "creature_id": "wolf", "position": [4, 0, 5]
         }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "define_creature", "definition_id": "crystal_drake",
+            "definition": {"name": "Crystal Drake", "max_health": 180, "team": "hostile"}
+        }))
         self.session.save()
         reloaded = server.Session()
         self.assertIn("1", reloaded.world["entities"])
         self.assertEqual(reloaded.world["entities"]["1"]["definition_id"], "wolf")
+        self.assertIn("crystal_drake", reloaded.world["definitions"]["creatures"])
 
     async def test_invalid_vector_is_rejected(self):
         with self.assertRaises(ValueError):
