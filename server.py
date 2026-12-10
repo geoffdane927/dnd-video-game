@@ -121,6 +121,14 @@ class Session:
         except (ValueError, TypeError, KeyError, OSError) as exc:
             print(f"World load warning: {exc}")
 
+    def snapshot_world(self) -> dict[str, Any]:
+        world = dict(self.world)
+        terrain = dict(self.world["terrain"])
+        terrain["chunks"] = {"0,0": self.world["terrain"]["chunks"]["0,0"]}
+        terrain["available_chunks"] = sorted(self.world["terrain"]["chunks"].keys())
+        world["terrain"] = terrain
+        return world
+
     def save(self) -> None:
         WORLD_PATH.parent.mkdir(parents=True, exist_ok=True)
         data = {
@@ -183,7 +191,7 @@ class Session:
             if role == "player":
                 self.world["players"][client_id] = {"id": client_id, "name": player_name, "position": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "health": 100, "max_health": 100, "entity_id": None}
             await self.send(ws, {"type": "welcome", "protocol": "dnd-vr/1", "client_id": client_id,
-                                 "role": role, "tick_rate": TICK_RATE, "world": self.world})
+                                 "role": role, "tick_rate": TICK_RATE, "world": self.snapshot_world()})
             await self.emit("player_joined", {"client_id": client_id, "name": player_name, "role": role})
             return
 
@@ -232,7 +240,7 @@ class Session:
                 await self.emit("chat", {"client_id": client["id"], "name": client["name"], "text": text})
             return
         if kind == "request_snapshot":
-            await self.send(ws, {"type": "snapshot", "revision": self.world["revision"], "world": self.world})
+            await self.send(ws, {"type": "snapshot", "revision": self.world["revision"], "world": self.snapshot_world()})
             return
         if role != "dm" and kind not in ("cast_spell", "player_attack", "use_item", "request_chunks"):
             raise ValueError("This action requires Dungeon Master permission")
