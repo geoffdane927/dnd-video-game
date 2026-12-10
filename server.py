@@ -1,0 +1,410 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import math
+import os
+import random
+import signal
+import time
+import uuid
+from pathlib import Path
+from typing import Any
+
+import websockets
+from websockets.server import WebSocketServerProtocol
+
+HOST = os.getenv("DND_HOST", "0.0.0.0")
+PORT = int(os.getenv("DND_PORT", "8765"))
+DM_TOKEN = os.getenv("DND_DM_TOKEN", "change-this-dm-token")
+WORLD_PATH = Path(os.getenv("DND_WORLD", "worlds/campaign_world.json"))
+TICK_RATE = 10
+MAX_MESSAGE_BYTES = 256 * 1024
+
+CREATURES = {
+    "goblin": {"name": "Goblin", "max_health": 24, "speed": 3.2, "team": "hostile", "damage": 4, "aggro": 14},
+    "guard": {"name": "Town Guard", "max_health": 65, "speed": 2.5, "team": "friendly", "damage": 8, "aggro": 0},
+    "wolf": {"name": "Dire Wolf", "max_health": 42, "speed": 5.0, "team": "hostile", "damage": 7, "aggro": 18},
+    "skeleton": {"name": "Skeleton", "max_health": 35, "speed": 2.7, "team": "hostile", "damage": 6, "aggro": 12},
+    "dummy": {"name": "Training Dummy", "max_health": 1000, "speed": 0, "team": "neutral", "damage": 0, "aggro": 0},
+}
+ITEMS = {
+    "iron_sword": {"name": "Iron Sword", "type": "weapon", "damage": 12, "range": 2.4},
+    "wooden_staff": {"name": "Wooden Staff", "type": "weapon", "damage": 6, "range": 2.0},
+    "health_potion": {"name": "Health Potion", "type": "consumable", "heal": 30},
+}
+SPELLS = {
+    "fire_bolt": {"name": "Fire Bolt", "type": "projectile", "damage": 18, "range": 24, "cooldown": 2.0},
+    "heal": {"name": "Heal", "type": "healing", "heal": 22, "range": 12, "cooldown": 4.0},
+    "frost_nova": {"name": "Frost Nova", "type": "area", "damage": 10, "range": 6, "cooldown": 6.0},
+}
+
+
+def vec3(value: Any, field: str = "position") -> list[float]:
+    if not isinstance(value, (list, tuple)) or len(value) != 3:
+        raise ValueError(f"{field} must be a three-number array")
+    result = [float(v) for v in value]
+    if not all(math.isfinite(v) and abs(v) <= 1_000_000 for v in result):
+        raise ValueError(f"{field} contains an invalid coordinate")
+    return result
+
+
+def distance(a: list[float], b: list[float]) -> float:
+    return math.sqrt(sum((a[i] - b[i]) ** 2 for i in range(3)))
+
+
+class Session:
+    def __init__(self) -> None:
+        self.world: dict[str, Any] = {
+            "world_id": "campaign",
+            "revision": 0,
+            "terrain": {"size": 65, "spacing": 2.0, "heights": [[0.0] * 65 for _ in range(65)]},
+            "entities": {},
+            "players": {},
+            "definitions": {"creatures": CREATURES, "items": ITEMS, "spells": SPELLS},
+            "next_entity_id": 1,
+        }
+        self.clients: dict[WebSocketServerProtocol, dict[str, Any]] = {}
+        self.lock = asyncio.Lock()
+        self.last_spell: dict[str, float] = {}
+        self.load()
+
+    def load(self) -> None:
+        if not WORLD_PATH.exists():
+            return
+        try:
+            saved = json.loads(WORLD_PATH.read_text(encoding="utf-8"))
+            terrain = saved.get("terrain", {})
+            heights = terrain.get("heights")
+            if isinstance(heights, list) and 2 <= len(heights) <= 2049 and all(
+                isinstance(row, list) and len(row) == len(heights) for row in heights
+            ):
+                self.world["terrain"] = {
+                    "size": len(heights),
+                    "spacing": float(terrain.get("spacing", 2.0)),
+                    "heights": heights,
+                }
+            self.world["entities"] = {str(e["id"]): e for e in saved.get("entities", [])}
+            self.world["next_entity_id"] = max(
+                int(saved.get("next_entity_id", 1)),
+                max((int(k) for k in self.world["entities"]), default=0) + 1,
+            )
+            self.world["revision"] = int(saved.get("revision", 0))
+        except (ValueError, TypeError, KeyError, OSError) as exc:
+            print(f"World load warning: {exc}")
+
+    def save(self) -> None:
+        WORLD_PATH.parent.mkdir(parents=True, exist_ok=True)
+        data = {
+            "format_version": 2,
+            "revision": self.world["revision"],
+            "terrain": self.world["terrain"],
+            "entities": list(self.world["entities"].values()),
+            "next_entity_id": self.world["next_entity_id"],
+        }
+        temp = WORLD_PATH.with_suffix(".tmp")
+        temp.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+        temp.replace(WORLD_PATH)
+
+    async def send(self, ws: WebSocketServerProtocol, message: dict[str, Any]) -> None:
+        await ws.send(json.dumps(message, separators=(",", ":")))
+
+    async def broadcast(self, message: dict[str, Any], exclude=None) -> None:
+        dead = []
+        payload = json.dumps(message, separators=(",", ":"))
+        for ws in list(self.clients):
+            if ws is exclude:
+                continue
+            try:
+                await ws.send(payload)
+            except websockets.ConnectionClosed:
+                dead.append(ws)
+        for ws in dead:
+            self.clients.pop(ws, None)
+
+    async def emit(self, event: str, data: dict[str, Any]) -> None:
+        self.world["revision"] += 1
+        await self.broadcast({"type": "event", "event": event, "revision": self.world["revision"], "data": data})
+
+    def entity(self, entity_id: Any) -> dict[str, Any]:
+        entity = self.world["entities"].get(str(entity_id))
+        if entity is None:
+            raise ValueError("Entity not found")
+        return entity
+
+    async def handle(self, ws: WebSocketServerProtocol, raw: str) -> None:
+        if len(raw.encode("utf-8")) > MAX_MESSAGE_BYTES:
+            raise ValueError("Message too large")
+        msg = json.loads(raw)
+        if not isinstance(msg, dict) or not isinstance(msg.get("type"), str):
+            raise ValueError("Message must be a JSON object with a type")
+        kind = msg["type"]
+
+        if kind == "hello":
+            role = msg.get("role", "player")
+            if role not in ("dm", "player"):
+                raise ValueError("role must be dm or player")
+            if role == "dm" and msg.get("token") != DM_TOKEN:
+                await self.send(ws, {"type": "error", "code": "AUTH_FAILED", "message": "Invalid DM token"})
+                await ws.close(code=4401, reason="Invalid DM token")
+                return
+            client_id = str(uuid.uuid4())
+            player_name = str(msg.get("name", "Player"))[:32]
+            self.clients[ws] = {"id": client_id, "role": role, "name": player_name, "entity_id": None}
+            if role == "player":
+                self.world["players"][client_id] = {"id": client_id, "name": player_name, "position": [0.0, 0.0, 0.0], "entity_id": None}
+            await self.send(ws, {"type": "welcome", "protocol": "dnd-vr/1", "client_id": client_id,
+                                 "role": role, "tick_rate": TICK_RATE, "world": self.world})
+            await self.emit("player_joined", {"client_id": client_id, "name": player_name, "role": role})
+            return
+
+        client = self.clients.get(ws)
+        if not client:
+            raise ValueError("Send hello before other messages")
+        role = client["role"]
+        if kind == "ping":
+            await self.send(ws, {"type": "pong", "time": msg.get("time"), "server_time": time.time()})
+            return
+        if kind == "player_state":
+            if role != "player":
+                raise ValueError("Only player clients send player_state")
+            p = self.world["players"][client["id"]]
+            p["position"] = vec3(msg.get("position"))
+            p["rotation"] = vec3(msg.get("rotation", [0, 0, 0]), "rotation")
+            await self.broadcast({"type": "event", "event": "player_state", "data": p}, exclude=ws)
+            return
+        if kind == "chat":
+            text = str(msg.get("text", "")).strip()[:1000]
+            if text:
+                await self.emit("chat", {"client_id": client["id"], "name": client["name"], "text": text})
+            return
+        if kind == "request_snapshot":
+            await self.send(ws, {"type": "snapshot", "revision": self.world["revision"], "world": self.world})
+            return
+        if role != "dm":
+            raise ValueError("This action requires Dungeon Master permission")
+
+        if kind == "spawn":
+            creature_id = str(msg.get("creature_id", "goblin"))
+            definition = self.world["definitions"]["creatures"].get(creature_id)
+            if not definition:
+                raise ValueError("Unknown creature_id")
+            pos = vec3(msg.get("position"))
+            eid = self.world["next_entity_id"]
+            self.world["next_entity_id"] += 1
+            entity = {"id": eid, "definition_id": creature_id, "name": definition["name"],
+                      "position": pos, "rotation": [0.0, 0.0, 0.0], "health": definition["max_health"],
+                      "max_health": definition["max_health"], "team": definition["team"],
+                      "ai_mode": "hostile" if definition["team"] == "hostile" else "idle",
+                      "possessed_by": None, "inventory": [], "alive": True}
+            self.world["entities"][str(eid)] = entity
+            await self.emit("entity_spawned", {"entity": entity})
+        elif kind == "despawn":
+            eid = str(msg.get("entity_id"))
+            self.entity(eid)
+            del self.world["entities"][eid]
+            await self.emit("entity_despawned", {"entity_id": int(eid)})
+        elif kind == "possess":
+            entity = self.entity(msg.get("entity_id"))
+            if entity["possessed_by"] is not None:
+                raise ValueError("Entity is already possessed")
+            entity["possessed_by"] = client["id"]
+            client["entity_id"] = entity["id"]
+            await self.emit("possession_changed", {"entity_id": entity["id"], "client_id": client["id"], "possessed": True})
+        elif kind == "release":
+            entity_id = client.get("entity_id")
+            if entity_id is None:
+                raise ValueError("You are not possessing an entity")
+            entity = self.entity(entity_id)
+            entity["possessed_by"] = None
+            client["entity_id"] = None
+            await self.emit("possession_changed", {"entity_id": entity["id"], "client_id": client["id"], "possessed": False})
+        elif kind == "set_ai":
+            entity = self.entity(msg.get("entity_id"))
+            mode = msg.get("mode")
+            if mode not in ("idle", "wander", "friendly", "hostile", "follow", "hold"):
+                raise ValueError("Invalid AI mode")
+            entity["ai_mode"] = mode
+            entity["ai_target"] = msg.get("target_id")
+            await self.emit("entity_updated", {"entity": entity})
+        elif kind == "move_entity":
+            entity = self.entity(msg.get("entity_id"))
+            entity["position"] = vec3(msg.get("position"))
+            entity["rotation"] = vec3(msg.get("rotation", entity.get("rotation", [0, 0, 0])), "rotation")
+            await self.emit("entity_moved", {"entity_id": entity["id"], "position": entity["position"], "rotation": entity["rotation"]})
+        elif kind == "damage":
+            entity = self.entity(msg.get("entity_id"))
+            amount = max(0.0, min(100000.0, float(msg.get("amount", 0))))
+            entity["health"] = max(0.0, entity["health"] - amount)
+            if entity["health"] <= 0:
+                entity["alive"] = False
+            await self.emit("entity_damaged", {"entity_id": entity["id"], "amount": amount, "health": entity["health"], "alive": entity["alive"]})
+        elif kind == "terrain_patch":
+            terrain = self.world["terrain"]
+            x, z = int(msg.get("x", -1)), int(msg.get("z", -1))
+            values = msg.get("heights")
+            if not isinstance(values, list) or not values or len(values) > 128:
+                raise ValueError("heights must be a non-empty patch no larger than 128 rows")
+            if any(not isinstance(row, list) or len(row) != len(values[0]) or len(row) > 128 for row in values):
+                raise ValueError("terrain patch must be rectangular and at most 128x128")
+            if x < 0 or z < 0 or z + len(values) > terrain["size"] or x + len(values[0]) > terrain["size"]:
+                raise ValueError("terrain patch is outside world bounds")
+            for rz, row in enumerate(values):
+                terrain["heights"][z + rz][x:x + len(row)] = [float(v) for v in row]
+            await self.emit("terrain_changed", {"x": x, "z": z, "heights": values})
+        elif kind == "define_creature":
+            definition_id = str(msg.get("definition_id", "")).lower()[:48]
+            definition = msg.get("definition")
+            if not definition_id or not isinstance(definition, dict):
+                raise ValueError("definition_id and definition object required")
+            clean = {"name": str(definition.get("name", definition_id))[:64],
+                     "max_health": max(1, min(100000, int(definition.get("max_health", 30)))),
+                     "speed": max(0, min(100, float(definition.get("speed", 2)))),
+                     "team": definition.get("team", "neutral"),
+                     "damage": max(0, min(10000, float(definition.get("damage", 0)))),
+                     "aggro": max(0, min(1000, float(definition.get("aggro", 0)))}
+            if clean["team"] not in ("friendly", "hostile", "neutral"):
+                raise ValueError("team must be friendly, hostile, or neutral")
+            self.world["definitions"]["creatures"][definition_id] = clean
+            await self.emit("definition_updated", {"category": "creature", "id": definition_id, "definition": clean})
+        elif kind == "define_item":
+            definition_id = str(msg.get("definition_id", "")).lower()[:48]
+            definition = msg.get("definition")
+            if not definition_id or not isinstance(definition, dict):
+                raise ValueError("definition_id and definition object required")
+            clean = {"name": str(definition.get("name", definition_id))[:64],
+                     "type": str(definition.get("type", "misc"))[:24],
+                     "damage": max(0, min(10000, float(definition.get("damage", 0)))),
+                     "heal": max(0, min(10000, float(definition.get("heal", 0)))),
+                     "range": max(0, min(1000, float(definition.get("range", 0)))}
+            self.world["definitions"]["items"][definition_id] = clean
+            await self.emit("definition_updated", {"category": "item", "id": definition_id, "definition": clean})
+        elif kind == "define_spell":
+            definition_id = str(msg.get("definition_id", "")).lower()[:48]
+            definition = msg.get("definition")
+            if not definition_id or not isinstance(definition, dict):
+                raise ValueError("definition_id and definition object required")
+            clean = {"name": str(definition.get("name", definition_id))[:64],
+                     "type": str(definition.get("type", "projectile"))[:24],
+                     "damage": max(0, min(10000, float(definition.get("damage", 0)))),
+                     "heal": max(0, min(10000, float(definition.get("heal", 0)))),
+                     "range": max(0, min(1000, float(definition.get("range", 10)))),
+                     "cooldown": max(0, min(3600, float(definition.get("cooldown", 1)))}
+            self.world["definitions"]["spells"][definition_id] = clean
+            await self.emit("definition_updated", {"category": "spell", "id": definition_id, "definition": clean})
+        elif kind == "give_item":
+            entity = self.entity(msg.get("entity_id"))
+            item_id = str(msg.get("item_id", ""))
+            if item_id not in self.world["definitions"]["items"]:
+                raise ValueError("Unknown item_id")
+            entity["inventory"].append(item_id)
+            await self.emit("inventory_changed", {"entity_id": entity["id"], "inventory": entity["inventory"]})
+        elif kind == "cast_spell":
+            caster = self.entity(msg.get("caster_id"))
+            spell_id = str(msg.get("spell_id", ""))
+            spell = self.world["definitions"]["spells"].get(spell_id)
+            if not spell:
+                raise ValueError("Unknown spell_id")
+            now = time.monotonic()
+            key = f"{caster['id']}:{spell_id}"
+            if now - self.last_spell.get(key, 0) < spell["cooldown"]:
+                raise ValueError("Spell is on cooldown")
+            target_id = msg.get("target_id")
+            target = self.entity(target_id) if target_id is not None else None
+            if target and distance(caster["position"], target["position"]) > spell["range"]:
+                raise ValueError("Target is out of spell range")
+            self.last_spell[key] = now
+            if target and spell["damage"]:
+                target["health"] = max(0.0, target["health"] - spell["damage"])
+                target["alive"] = target["health"] > 0
+                await self.emit("entity_damaged", {"entity_id": target["id"], "amount": spell["damage"], "health": target["health"], "alive": target["alive"]})
+            if target and spell["heal"]:
+                target["health"] = min(target["max_health"], target["health"] + spell["heal"])
+                await self.emit("entity_healed", {"entity_id": target["id"], "amount": spell["heal"], "health": target["health"]})
+            await self.emit("spell_cast", {"caster_id": caster["id"], "target_id": target_id, "spell_id": spell_id, "origin": caster["position"]})
+        elif kind == "save_world":
+            self.save()
+            await self.send(ws, {"type": "ack", "request_id": msg.get("request_id"), "saved": True})
+        elif kind == "set_player_entity":
+            player_id = str(msg.get("player_id"))
+            player = self.world["players"].get(player_id)
+            if not player:
+                raise ValueError("Player not found")
+            player["entity_id"] = int(msg["entity_id"]) if msg.get("entity_id") is not None else None
+            await self.emit("player_updated", {"player": player})
+        else:
+            raise ValueError(f"Unknown message type: {kind}")
+
+    async def ai_tick(self) -> None:
+        for entity in list(self.world["entities"].values()):
+            if not entity.get("alive", True) or entity.get("possessed_by") or entity.get("ai_mode") not in ("wander", "hostile", "follow"):
+                continue
+            definition = self.world["definitions"]["creatures"].get(entity["definition_id"], {})
+            speed = float(definition.get("speed", 2.0))
+            if entity["ai_mode"] == "hostile":
+                players = list(self.world["players"].values())
+                if players:
+                    target = min(players, key=lambda p: distance(entity["position"], p["position"]))
+                    if distance(entity["position"], target["position"]) < float(definition.get("aggro", 10)):
+                        self._move_toward(entity, target["position"], speed / TICK_RATE)
+            elif entity["ai_mode"] == "follow":
+                target = self.world["entities"].get(str(entity.get("ai_target")))
+                if target:
+                    self._move_toward(entity, target["position"], speed / TICK_RATE)
+            elif random.random() < 0.08:
+                entity["position"][0] += random.uniform(-1, 1)
+                entity["position"][2] += random.uniform(-1, 1)
+            await self.broadcast({"type": "event", "event": "entity_state", "data": {
+                "entity_id": entity["id"], "position": entity["position"], "rotation": entity["rotation"]}})
+        for ws, client in list(self.clients.items()):
+            if client.get("role") == "player":
+                continue
+
+    @staticmethod
+    def _move_toward(entity: dict[str, Any], target: list[float], step: float) -> None:
+        dx, dz = target[0] - entity["position"][0], target[2] - entity["position"][2]
+        length = math.hypot(dx, dz)
+        if length > 0.05:
+            entity["position"][0] += dx / length * min(step, length)
+            entity["position"][2] += dz / length * min(step, length)
+            entity["rotation"][1] = math.atan2(dx, dz)
+
+    async def connection(self, ws: WebSocketServerProtocol) -> None:
+        try:
+            async for raw in ws:
+                try:
+                    async with self.lock:
+                        await self.handle(ws, raw)
+                except (ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
+                    await self.send(ws, {"type": "error", "code": "BAD_REQUEST", "message": str(exc)})
+        finally:
+            client = self.clients.pop(ws, None)
+            if client:
+                if client.get("role") == "player":
+                    self.world["players"].pop(client["id"], None)
+                for entity in self.world["entities"].values():
+                    if entity.get("possessed_by") == client["id"]:
+                        entity["possessed_by"] = None
+                await self.emit("client_left", {"client_id": client["id"], "name": client["name"]})
+
+    async def run(self) -> None:
+        async with websockets.serve(self.connection, HOST, PORT, max_size=MAX_MESSAGE_BYTES, ping_interval=20, ping_timeout=20):
+            print(f"Dungeon Master server listening on ws://{HOST}:{PORT}")
+            print("Set DND_DM_TOKEN to a private secret before exposing this server to a network.")
+            async def ticker():
+                while True:
+                    await asyncio.sleep(1 / TICK_RATE)
+                    async with self.lock:
+                        await self.ai_tick()
+            task = asyncio.create_task(ticker())
+            try:
+                await asyncio.Future()
+            finally:
+                task.cancel()
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(Session().run())
+    except KeyboardInterrupt:
+        print("Server stopped.")
