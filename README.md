@@ -6,6 +6,7 @@ A Python-based Dungeon Master editor and authoritative multiplayer server for a 
 
 - Free-flying 3D Dungeon Master camera.
 - Procedural heightmap terrain with raise, lower, smooth, and flatten brushes.
+- Persistent 65x65 terrain chunks with server-side creation, patching, and client streaming requests.
 - Goblin, guard, and training-dummy editor placeholders.
 - JSON world save/load.
 - Authoritative WebSocket multiplayer server with player sessions, snapshots, ordered world revisions, chat, player pose replication, and DM authentication.
@@ -171,6 +172,6 @@ Server world data is saved to \`worlds/campaign_world.json\`. The graphical edit
 
 ## Current limitations — read before treating it as a finished game
 
-This is now a usable **networked prototype foundation**, not a finished commercial-scale RPG. The renderer currently uses procedural low-poly humanoid proxies and a single 65x65 heightmap; there are no production character models or skeletal animation, full collision/physics simulation, caves/overhangs, chunk streaming, a visual item/spell authoring UI, voice chat, matchmaking, or sophisticated behavior trees. NPC AI is intentionally simple. The server is designed for trusted LAN testing; it does not yet provide TLS, account registration, robust anti-cheat, persistent player accounts, or public-server hardening. The VR client is a separate project and must implement the documented protocol.
+This is now a usable **networked prototype foundation**, not a finished commercial-scale RPG. The renderer currently uses procedural low-poly humanoid proxies and a single 65x65 heightmap; there are no production character models or skeletal animation, full collision/physics simulation, caves/overhangs, terrain LOD and chunk rendering in the desktop editor, a visual item/spell authoring UI, voice chat, matchmaking, or sophisticated behavior trees. NPC AI is intentionally simple. The server is designed for trusted LAN testing; it does not yet provide TLS, account registration, robust anti-cheat, persistent player accounts, or public-server hardening. The VR client is a separate project and must implement the documented protocol.
 
 No Unity, Unreal, Godot, or other game engine is embedded or required.
