@@ -829,6 +829,22 @@ class Session:
                     "entity_id": entity["id"], "position": entity["position"],
                     "rotation": entity["rotation"]}})
 
+    def _equipped_weapon(self, entity: dict[str, Any]):
+        """Return the equipped weapon, or auto-equip the strongest owned weapon."""
+        items = self.world["definitions"]["items"]
+        inventory = entity.get("inventory", [])
+        equipped = entity.get("equipped_weapon")
+        if equipped in inventory and equipped in items and items[equipped].get("type") == "weapon":
+            return equipped, items[equipped]
+        candidates = [(item_id, items[item_id]) for item_id in inventory
+                      if item_id in items and items[item_id].get("type") == "weapon"]
+        if not candidates:
+            entity.pop("equipped_weapon", None)
+            return None
+        weapon_id, weapon_def = max(candidates, key=lambda pair: float(pair[1].get("damage", 0)))
+        entity["equipped_weapon"] = weapon_id
+        return weapon_id, weapon_def
+
     def _move_toward(self, entity: dict[str, Any], target: list[float], step: float) -> None:
         dx, dz = target[0] - entity["position"][0], target[2] - entity["position"][2]
         length = math.hypot(dx, dz)
