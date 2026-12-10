@@ -117,6 +117,20 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("1", reloaded.world["entities"])
         self.assertEqual(reloaded.world["entities"]["1"]["definition_id"], "wolf")
 
+    async def test_corrupt_terrain_values_fall_back_to_safe_default(self):
+        heights = [[0.0] * 65 for _ in range(65)]
+        heights[0][0] = float("nan")
+        self.world_path.write_text(json.dumps({
+            "terrain": {"size": 65, "spacing": 0, "heights": heights,
+                        "chunks": {"1,0": {"chunk_x": 1, "chunk_z": 0,
+                                           "heights": [[float("inf")] * 65 for _ in range(65)]}}},
+            "entities": [], "definitions": {},
+        }), encoding="utf-8")
+        reloaded = server.Session()
+        self.assertEqual(reloaded.world["terrain"]["spacing"], 2.0)
+        self.assertEqual(reloaded.world["terrain"]["heights"][0][0], 0.0)
+        self.assertEqual(set(reloaded.world["terrain"]["chunks"]), {"0,0"})
+
     async def test_save_and_reload(self):
         await self.session.handle(self.dm, json.dumps({
             "type": "spawn", "creature_id": "wolf", "position": [4, 0, 5]
