@@ -275,7 +275,11 @@ class Session:
             return False
         if not force and time.monotonic() - self.last_saved_at < 5.0:
             return False
-        self.save()
+        try:
+            self.save()
+        except (OSError, TypeError, ValueError) as exc:
+            print(f"Campaign autosave failed; changes remain pending: {exc}")
+            return False
         return True
 
     async def send(self, ws: WebSocketServerProtocol, message: dict[str, Any]) -> None:
@@ -768,7 +772,11 @@ class Session:
                                            "spell_id": spell_id, "origin": caster["position"],
                                            "affected_ids": [e["id"] for e in targets]})
         elif kind == "save_world":
-            self.save()
+            try:
+                self.save()
+            except (OSError, TypeError, ValueError) as exc:
+                await self.send(ws, {"type": "error", "code": "SAVE_FAILED", "message": str(exc)})
+                return
             await self.send(ws, {"type": "ack", "request_id": msg.get("request_id"), "saved": True})
         elif kind == "set_player_entity":
             player_id = str(msg.get("player_id"))
