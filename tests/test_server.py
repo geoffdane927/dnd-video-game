@@ -191,6 +191,28 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(set(reloaded.world["terrain"]["chunks"]), {"0,0"})
         self.assertEqual(reloaded.world["entities"], {})
 
+    async def test_load_clears_stale_session_state_and_sanitizes_saved_entities(self):
+        self.world_path.write_text(json.dumps({
+            "entities": [{
+                "id": 4, "definition_id": "goblin", "position": [1, 0, 2],
+                "rotation": [0, 0, 0], "home_position": [1, 0, 2],
+                "health": 10, "max_health": 24, "inventory": ["iron_sword", ["bad"]],
+                "ai_mode": "execute_unknown", "team": "untrusted-team",
+                "possessed_by": "old-session-id"
+            }],
+            "next_entity_id": "invalid", "revision": "invalid",
+            "definitions": {}
+        }), encoding="utf-8")
+
+        restored = server.Session()
+        entity = restored.world["entities"]["4"]
+        self.assertEqual(entity["inventory"], ["iron_sword"])
+        self.assertEqual(entity["ai_mode"], "idle")
+        self.assertEqual(entity["team"], "neutral")
+        self.assertIsNone(entity["possessed_by"])
+        self.assertEqual(restored.world["next_entity_id"], 5)
+        self.assertEqual(restored.world["revision"], 0)
+
     async def test_save_and_reload(self):
         await self.session.handle(self.dm, json.dumps({
             "type": "spawn", "creature_id": "wolf", "position": [4, 0, 5]
