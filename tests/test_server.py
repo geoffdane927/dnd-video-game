@@ -213,6 +213,23 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(restored.world["next_entity_id"], 5)
         self.assertEqual(restored.world["revision"], 0)
 
+    async def test_autosave_failure_keeps_campaign_dirty_for_retry(self):
+        blocked_parent = Path(self.tempdir.name) / "not-a-directory"
+        blocked_parent.write_text("file blocks directory creation", encoding="utf-8")
+        self.session.dirty = True
+        with patch.object(server, "WORLD_PATH", blocked_parent / "world.json"):
+            saved = await self.session.save_if_dirty(force=True)
+        self.assertFalse(saved)
+        self.assertTrue(self.session.dirty)
+
+    async def test_explicit_save_failure_returns_a_server_error(self):
+        blocked_parent = Path(self.tempdir.name) / "not-a-directory"
+        blocked_parent.write_text("file blocks directory creation", encoding="utf-8")
+        with patch.object(server, "WORLD_PATH", blocked_parent / "world.json"):
+            await self.session.handle(self.dm, json.dumps({"type": "save_world"}))
+        self.assertEqual(self.dm.messages[-1]["type"], "error")
+        self.assertEqual(self.dm.messages[-1]["code"], "SAVE_FAILED")
+
     async def test_save_and_reload(self):
         await self.session.handle(self.dm, json.dumps({
             "type": "spawn", "creature_id": "wolf", "position": [4, 0, 5]
