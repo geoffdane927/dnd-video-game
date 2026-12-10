@@ -78,6 +78,20 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(heights[3][2:4], [1.5, 2.5])
         self.assertEqual(heights[4][2:4], [3.5, 4.5])
 
+    async def test_dirty_campaign_autosaves_without_manual_save_command(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "wolf", "position": [4, 0, 5]
+        }))
+        self.assertTrue(self.session.dirty)
+        self.assertFalse(self.world_path.exists())
+        self.session.last_saved_at = server.time.monotonic() - 6.0
+        self.assertTrue(await self.session.save_if_dirty())
+        self.assertTrue(self.world_path.exists())
+        self.assertFalse(self.session.dirty)
+        reloaded = server.Session()
+        self.assertIn("1", reloaded.world["entities"])
+        self.assertEqual(reloaded.world["entities"]["1"]["definition_id"], "wolf")
+
     async def test_save_and_reload(self):
         await self.session.handle(self.dm, json.dumps({
             "type": "spawn", "creature_id": "wolf", "position": [4, 0, 5]
