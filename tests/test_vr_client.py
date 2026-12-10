@@ -90,6 +90,26 @@ class WorldStateTests(unittest.TestCase):
         connection._discard_pending_messages()
         self.assertTrue(connection.outgoing.empty())
 
+    def test_immersive_roomscale_offsets_follow_calibrated_heading(self):
+        client = OpenXRImmersiveClient.__new__(OpenXRImmersiveClient)
+        client.base_yaw = math.pi / 2.0
+        dx, dz = client._tracking_delta(0.0, 1.0)
+        self.assertAlmostEqual(dx, 1.0, places=6)
+        self.assertAlmostEqual(dz, 0.0, places=6)
+        dx, dz = client._tracking_delta(1.0, 0.0)
+        self.assertAlmostEqual(dx, 0.0, places=6)
+        self.assertAlmostEqual(dz, -1.0, places=6)
+
+    def test_immersive_root_correction_reconciles_roomscale_base(self):
+        client = OpenXRImmersiveClient.__new__(OpenXRImmersiveClient)
+        client.position = [1.0, 0.0, 1.0]
+        client.base_position = [1.0, 0.0, 1.0]
+        client._sync_root([2.0, 0.0, 3.0])
+        self.assertEqual(client.base_position, [2.0, 0.0, 3.0])
+        client._sync_root([0.0, 0.0, 0.0], recenter=True)
+        self.assertIsNone(client.base_position)
+        self.assertIsNone(client.head_origin)
+
     def test_immersive_terrain_mesh_builds_triangles_and_marks_dirty(self):
         client = OpenXRImmersiveClient.__new__(OpenXRImmersiveClient)
         client.world = self.state
