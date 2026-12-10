@@ -59,7 +59,7 @@ $env:DND_DM_TOKEN = "the-same-secret-used-by-server"
 python main.py
 \`\`\`
 
-The editor can run offline or connect directly to the authoritative server. To enable live editing, set `DND_SERVER_URL` and `DND_DM_TOKEN` in the same terminal before launching it. The editor then loads the server's current world, publishes terrain sculpting and entity commands, and receives changes made by other connected clients.
+The editor can run offline or connect directly to the authoritative server. To enable live editing, set `DND_SERVER_URL` and `DND_DM_TOKEN` in the same terminal before launching it. The editor then loads the server's current world, publishes terrain sculpting and entity commands, and receives changes made by other connected clients. F5 saves locally and on the server; F9 requests a fresh server snapshot when online.
 
 ## Run the multiplayer server
 
@@ -130,7 +130,7 @@ The initial creature templates are \`goblin\`, \`guard\`, \`wolf\`, \`skeleton\`
 - **[ / ]** — decrease / increase brush radius
 - **- / +** — decrease / increase brush strength
 - **F5** — save editor world
-- **F9** — load editor world
+- **F9** — load local editor world offline; refresh server snapshot when connected
 - **Ctrl+Z / Ctrl+Y** — undo / redo terrain sculpt strokes
 - **Tab** — select next entity
 - **Delete** — despawn selected entity (networked mode)
