@@ -951,6 +951,7 @@ class Session:
                     or entity["id"] in assigned_ids
                     or entity.get("ai_mode") not in ("wander", "hostile", "follow", "friendly")):
                 continue
+            previous_position = list(entity["position"])
             definition = self.world["definitions"]["creatures"].get(entity["definition_id"], {})
             speed = float(definition.get("speed", 2.0))
             if entity.get("blocking_until", 0.0) and entity["blocking_until"] <= now:
@@ -1194,6 +1195,8 @@ class Session:
                               home[2] + random.uniform(-8, 8)]
                     entity["wander_target"] = target
                 self._move_toward(entity, target, speed / TICK_RATE)
+            if any(abs(entity["position"][axis] - previous_position[axis]) > 1e-6 for axis in range(3)):
+                self.dirty = True
             await self.broadcast({"type": "event", "event": "entity_state", "data": {
                 "entity_id": entity["id"], "position": entity["position"], "rotation": entity["rotation"]}})
         for entity_id in self.resolve_entity_collisions():
