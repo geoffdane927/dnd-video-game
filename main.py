@@ -136,6 +136,8 @@ class Studio:
         self.small_font = pygame.font.SysFont("segoeui", 14)
         self.world = World()
         self.selected_entity_id = None
+        self.server_players = {}
+        self.player_assign_index = 0
         self.net = NetworkClient.from_environment()
         self.network_label = "Offline editor"
         if self.net:
@@ -334,8 +336,9 @@ class Studio:
             self._text(s, label, rect.x + 12, rect.y + 7, self.small_font, (245, 247, 250))
         self._text(s, f"Entities: {len(self.world.entities)}", 30, 602, self.small_font, (165, 187, 202))
         self._text(s, f"Selected: {self.selected_entity_id if self.selected_entity_id is not None else 'None'}  (Tab)", 30, 628, self.small_font, (205, 215, 225))
-        self._text(s, "Delete despawn  F possess  R release  G cycle AI", 30, 650, self.small_font, (165, 187, 202))
+        self._text(s, "Delete despawn  F possess  R release  G cycle AI  P assign", 30, 650, self.small_font, (165, 187, 202))
         self._text(s, "Arrows move selected  PgUp/PgDn height", 30, 672, self.small_font, (165, 187, 202))
+        self._text(s, f"Players online: {len(self.server_players)}  (P assign)", 30, 694, self.small_font, (165, 187, 202))
 
         pygame.draw.rect(s, (18, 24, 31, 225), (14, HEIGHT - 52, WIDTH - 28, 38), border_radius=6)
         self._text(s, self.status, 28, HEIGHT - 43, self.small_font, (224, 231, 238))
@@ -511,6 +514,7 @@ class Studio:
         if heights.shape == (GRID_SIZE, GRID_SIZE):
             self.world.heights = heights
         self.server_definitions = world.get("definitions", {})
+        self.server_players = world.get("players", {})
         self.world.entities.clear()
         for item in world.get("entities", {}).values():
             self._apply_server_entity(item)
@@ -554,8 +558,11 @@ class Studio:
                     if entity:
                         entity.direct_control = bool(data.get("possessed"))
                 elif event == "player_joined":
+                    if data.get("role") == "player":
+                        self.server_players[data["client_id"]] = {"id": data["client_id"], "name": data.get("name", "Player")}
                     self.status = f"Player joined: {data.get('name', 'Player')}"
                 elif event == "client_left":
+                    self.server_players.pop(data.get("client_id"), None)
                     self.status = f"Client left: {data.get('name', 'Player')}"
 
     def _selected_entity(self):
@@ -646,6 +653,19 @@ class Studio:
                         elif entity:
                             self.world.entities.remove(entity)
                         self.selected_entity_id = None
+                    elif event.key == pygame.K_p:
+                        entity = self._selected_entity()
+                        player_ids = list(self.server_players)
+                        if entity and player_ids and self.net and self.net.connected.is_set():
+                            if event.mod & pygame.KMOD_SHIFT:
+                                target_player = player_ids[(self.player_assign_index - 1) % len(player_ids)]
+                                self.net.send({"type": "set_player_entity", "player_id": target_player, "entity_id": None})
+                                self.status = f"Unassigned character from {self.server_players[target_player]['name']}"
+                            else:
+                                target_player = player_ids[self.player_assign_index % len(player_ids)]
+                                self.player_assign_index = (self.player_assign_index + 1) % len(player_ids)
+                                self.net.send({"type": "set_player_entity", "player_id": target_player, "entity_id": entity.id})
+                                self.status = f"Assigning {entity.kind} to {self.server_players[target_player]['name']}"
                     elif event.key == pygame.K_f:
                         entity = self._selected_entity()
                         if entity and self.net and self.net.connected.is_set():
