@@ -209,6 +209,7 @@ class Studio:
         self.running = True
         self.ui_surface = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
         self.ui_texture = 0
+        self.ui_texture_ready = False
         self.entity_quadric = None
         self.terrain_display_list = 0
         self._setup_gl()
@@ -460,7 +461,11 @@ class Studio:
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
         glEnable(GL_TEXTURE_2D)
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, WIDTH, HEIGHT, 0, GL_RGBA, GL_UNSIGNED_BYTE, data)
+        if self.ui_texture_ready:
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, WIDTH, HEIGHT, GL_RGBA, GL_UNSIGNED_BYTE, data)
+        else:
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, WIDTH, HEIGHT, 0, GL_RGBA, GL_UNSIGNED_BYTE, data)
+            self.ui_texture_ready = True
         glColor4f(1, 1, 1, 1)
         glBegin(GL_QUADS)
         glTexCoord2f(0, 1); glVertex2f(0, 0)
