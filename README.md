@@ -12,6 +12,7 @@ A Python-based Dungeon Master editor and authoritative multiplayer server for a 
 - Authoritative WebSocket multiplayer server with player sessions, snapshots, ordered world revisions, chat, player pose replication, and DM authentication.
 - Server commands for spawning/despawning creatures, AI mode changes, direct possession/release, entity movement/damage, terrain patches, inventory grants, and spell casting.
 - Runtime creature, item, and spell definitions.
+- Basic server-side terrain grounding and entity-to-entity separation for NPCs.
 - Simple server-side NPC wander, follow, and hostile target-seeking behavior.
 - Command-line Dungeon Master client for testing without a VR headset.
 - Full engine-independent VR networking contract in [vr_protocol.md](vr_protocol.md).
@@ -174,6 +175,6 @@ Server world data is saved to \`worlds/campaign_world.json\`. The graphical edit
 
 ## Current limitations — read before treating it as a finished game
 
-This is now a usable **networked prototype foundation**, not a finished commercial-scale RPG. The renderer currently uses procedural low-poly humanoid proxies and renders loaded 65x65 heightmap chunks; there are no production character models or skeletal animation, full collision/physics simulation, caves/overhangs, terrain LOD, a visual item/spell authoring UI, voice chat, matchmaking, or sophisticated behavior trees. NPC AI is intentionally simple. The server is designed for trusted LAN testing; it does not yet provide TLS, account registration, robust anti-cheat, persistent player accounts, or public-server hardening. The VR client is a separate project and must implement the documented protocol.
+This is now a usable **networked prototype foundation**, not a finished commercial-scale RPG. The renderer currently uses procedural low-poly humanoid proxies and renders loaded 65x65 heightmap chunks; there are no production character models or skeletal animation, full rigid-body physics and player collision simulation, caves/overhangs, terrain LOD, a visual item/spell authoring UI, voice chat, matchmaking, or sophisticated behavior trees. NPC AI is intentionally simple. The server is designed for trusted LAN testing; it does not yet provide TLS, account registration, robust anti-cheat, persistent player accounts, or public-server hardening. The VR client is a separate project and must implement the documented protocol.
 
 No Unity, Unreal, Godot, or other game engine is embedded or required.
