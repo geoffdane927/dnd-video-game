@@ -259,6 +259,12 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         }))
         self.assertAlmostEqual(self.session.world["entities"]["1"]["position"][1], 3.0)
 
+    async def test_duplicate_hello_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, "already authenticated"):
+            await self.session.handle(self.player, json.dumps({
+                "type": "hello", "role": "player", "name": "Duplicate"
+            }))
+
     async def test_invalid_vector_is_rejected(self):
         with self.assertRaises(ValueError):
             server.vec3([0, float("nan"), 0])
