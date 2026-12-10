@@ -80,7 +80,7 @@ Example spawn:
 Example custom creature:
 
 \`\`\`json
-{"type":"define_creature","definition_id":"crystal_drake","definition":{"name":"Crystal Drake","max_health":180,"speed":4.2,"team":"hostile","damage":22,"aggro":30}}
+{"type":"define_creature","definition_id":"crystal_drake","definition":{"name":"Crystal Drake","max_health":180,"speed":4.2,"team":"hostile","damage":22,"aggro":30,"visual":{"model_id":"crystal_drake","animation_set":"dragon","color":"#66ccff","scale":1.8}}}
 \`\`\`
 
 Example custom weapon:
