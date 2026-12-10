@@ -283,7 +283,8 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.session.world["entities"]["1"]["health"] = 0
         self.session.world["entities"]["1"]["alive"] = False
         await self.session.handle(self.player, json.dumps({"type": "player_respawn"}))
-        self.assertEqual(self.session.world["players"][player_id]["health"], 100)
+        self.assertEqual(self.session.world["players"][player_id]["health"], 65)
+        self.assertEqual(self.session.world["players"][player_id]["max_health"], 65)
         self.assertEqual(self.session.world["entities"]["1"]["health"], 65)
         self.assertTrue(self.session.world["entities"]["1"]["alive"])
 
