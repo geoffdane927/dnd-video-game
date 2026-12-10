@@ -69,7 +69,7 @@ All commands below require a DM connection:
 | \`give_item\` | \`entity_id, item_id\` | Adds an item to entity inventory |
 | \`cast_spell\` | \`caster_id, spell_id, target_id?\` | Casts a server-validated spell |
 | \`save_world\` | optional \`request_id\` | Saves authoritative world to disk |
-| \`set_player_entity\` | \`player_id, entity_id|null\` | Assigns a player to an entity |
+| \`set_player_entity\` | \`player_id, entity_id|null\` | Assigns a player to a living entity (one player per character) |
 
 Example spawn:
 
