@@ -207,7 +207,7 @@ class OpenXRImmersiveClient:
             if hand and self.head_origin is not None and self.base_position is not None:
                 hp = hand["position"]
                 hx = self.base_position[0] + hp[0] - self.head_origin[0]
-                hy = self.position[1] + hp[1] - self.head_origin[1]
+                hy = self.position[1] + hp[1]
                 hz = self.base_position[2] - hp[2] + self.head_origin[2]
                 self._append_box(vertices, (hx, hy, hz), (0.11, 0.11, 0.11), (0.95, 0.78, 0.32))
         self.entity_vertices = np.asarray(vertices, dtype=np.float32).reshape((-1, 6))
@@ -289,7 +289,7 @@ void main() { out_color = vec4(color, 1.0); }
         )
         camera_position = xr.Vector3f(
             self.position[0] + float(view.pose.position.x) - self.head_origin[0],
-            self.position[1] + float(view.pose.position.y) - self.head_origin[1],
+            self.position[1] + float(view.pose.position.y),
             -self.position[2] + float(view.pose.position.z) - self.head_origin[2],
         )
         scale = xr.Vector3f(1.0, 1.0, 1.0)
