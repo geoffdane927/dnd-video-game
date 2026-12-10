@@ -257,6 +257,7 @@ class Session:
             ground_height = self.terrain_height(new_position[0], new_position[2])
             if ground_height is not None and new_position[1] < ground_height - 0.15:
                 raise ValueError("Player pose is below the terrain surface")
+            new_position = self.resolve_player_collisions(client["id"], old_position, new_position)
             p["position"] = new_position
             p["rotation"] = new_rotation
             client["last_pose_time"] = now
@@ -736,6 +737,75 @@ class Session:
             if abs(entity["position"][1] - before) > 1e-5:
                 changed.append(entity["id"])
         return changed
+
+    def _player_path_blocked(self, player_id: str, start: list[float],
+                             end: list[float]) -> bool:
+        """Capsule approximation: 0.35 m player radius and 1.8 m height."""
+        player = self.world["players"][player_id]
+        assigned_id = player.get("entity_id")
+        dx, dz = end[0] - start[0], end[2] - start[2]
+        length_sq = dx * dx + dz * dz
+        for entity in self.world["entities"].values():
+            if not entity.get("alive", True) or entity["id"] == assigned_id:
+                continue
+            obstacle = entity["position"]
+            ground = self.terrain_height(obstacle[0], obstacle[2])
+            base_y = ground if ground is not None else obstacle[1]
+            if end[1] >= base_y + 1.8 or end[1] + 1.8 <= base_y:
+                continue
+            if length_sq <= 1e-9:
+                t = 1.0
+            else:
+                t = max(0.0, min(1.0, ((obstacle[0] - start[0]) * dx
+                                       + (obstacle[2] - start[2]) * dz) / length_sq))
+            closest_x, closest_z = start[0] + t * dx, start[2] + t * dz
+            closest = math.hypot(obstacle[0] - closest_x, obstacle[2] - closest_z)
+            start_distance = math.hypot(obstacle[0] - start[0], obstacle[2] - start[2])
+            end_distance = math.hypot(obstacle[0] - end[0], obstacle[2] - end[2])
+            # Allow a character that spawned overlapped to move out of the overlap.
+            if start_distance < 0.8 and end_distance > start_distance:
+                continue
+            if closest < 0.8:
+                return True
+        for other_id, other in self.world["players"].items():
+            if other_id == player_id:
+                continue
+            obstacle = other["position"]
+            if end[1] >= obstacle[1] + 1.8 or end[1] + 1.8 <= obstacle[1]:
+                continue
+            if length_sq <= 1e-9:
+                t = 1.0
+            else:
+                t = max(0.0, min(1.0, ((obstacle[0] - start[0]) * dx
+                                       + (obstacle[2] - start[2]) * dz) / length_sq))
+            closest_x, closest_z = start[0] + t * dx, start[2] + t * dz
+            closest = math.hypot(obstacle[0] - closest_x, obstacle[2] - closest_z)
+            start_distance = math.hypot(obstacle[0] - start[0], obstacle[2] - start[2])
+            end_distance = math.hypot(obstacle[0] - end[0], obstacle[2] - end[2])
+            if start_distance < 0.7 and end_distance > start_distance:
+                continue
+            if closest < 0.7:
+                return True
+        return False
+
+    def resolve_player_collisions(self, player_id: str, old: list[float],
+                                  desired: list[float]) -> list[float]:
+        """Resolve a player capsule against NPCs/players, preferring wall sliding."""
+        if not self._player_path_blocked(player_id, old, desired):
+            return desired
+        # Try each horizontal axis independently so diagonal movement slides along
+        # the obstacle instead of stopping completely.
+        x_slide = [desired[0], desired[1], old[2]]
+        z_slide = [old[0], desired[1], desired[2]]
+        x_clear = not self._player_path_blocked(player_id, old, x_slide)
+        z_clear = not self._player_path_blocked(player_id, old, z_slide)
+        if x_clear and z_clear:
+            return x_slide if abs(desired[0] - old[0]) >= abs(desired[2] - old[2]) else z_slide
+        if x_clear:
+            return x_slide
+        if z_clear:
+            return z_slide
+        return [old[0], desired[1], old[2]]
 
     def resolve_entity_collisions(self) -> list[int]:
         entities = [e for e in self.world["entities"].values() if e.get("alive", True)]
