@@ -702,6 +702,21 @@ class VRPreview:
             smooth = dict(player)
             smooth["position"] = self._interpolated_position(f"player:{player_id}", player.get("position", [0,0,0]))
             self._draw_entity(smooth, (0.2,0.65,0.95))
+        if self.openxr and self.xr_origin is not None and self.xr_base_position is not None:
+            for index, hand in enumerate(self.openxr.latest().get("hands", [])):
+                if not hand:
+                    continue
+                hp = hand["position"]
+                world_hand = [
+                    self.xr_base_position[0] + hp[0] - self.xr_origin[0],
+                    self.position[1] + hp[1] - self.xr_origin[1],
+                    self.xr_base_position[2] - hp[2] + self.xr_origin[2],
+                ]
+                glPushMatrix()
+                glTranslatef(*world_hand)
+                glColor3f(0.25, 0.72, 0.95) if index == 0 else glColor3f(0.95, 0.68, 0.25)
+                gluSphere(self.quadric, 0.075, 10, 8)
+                glPopMatrix()
         self._draw_hud()
         pygame.display.flip()
 
