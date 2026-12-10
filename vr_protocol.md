@@ -109,6 +109,8 @@ Example custom spell:
 
 Treat all event payloads as data, not executable code. Render an entity using its \`definition_id\` and your own local asset mapping. If an unknown definition arrives, render a fallback placeholder. Entity IDs are stable within a saved campaign; player/client IDs are session IDs.
 
+Custom creature, item, and spell definitions may include a `visual` object. Supported hints include `model_id`, `animation_set`, `icon_id`, `effect_id`, `particle_style`, `color`, and `scale`, depending on definition category. These are identifiers and presentation hints only; the VR client must resolve them to its own local asset files and render pipelines.
+
 ## World snapshot
 
 The snapshot contains:
