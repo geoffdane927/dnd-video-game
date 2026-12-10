@@ -212,6 +212,23 @@ Dungeon Master desktop editor (Python / Pygame / PyOpenGL)
 
 The authoritative server campaign is saved to \`worlds/server_world.json\` by default (or the path in \`DND_WORLD\`). Offline editor campaigns are saved separately to \`worlds/campaign_world.json\` and are restored automatically when the editor starts. The graphical editor and server run as separate processes, but the editor can connect to the server using `DND_SERVER_URL` and `DND_DM_TOKEN` to load the authoritative snapshot, publish terrain/entity edits, and receive changes from connected clients. Offline mode continues to use a local editor world.
 
+## Player client (desktop preview)
+
+A first-person player client is included in `vr_client.py`. It connects as a normal player (no Dungeon Master token), receives the authoritative world snapshot, replicates entities/players/terrain changes, requests nearby terrain chunks, detects revision gaps and requests a fresh snapshot, and sends player poses at 15 Hz. It includes local first-person movement/jumping for preview, basic entity rendering, server-authoritative attacks, spell requests, healing items, knockout/respawn, and automatic reconnect.
+
+Start it in a second terminal while the server is running:
+
+```powershell
+python vr_client.py --server ws://127.0.0.1:8765 --name "Player 1"
+```
+
+Controls in this preview:
+- **WASD:** move; **mouse:** look; **Shift:** sprint; **Space:** jump.
+- **Left mouse:** attack the nearest in-range hostile with the assigned character's weapon.
+- **1:** Fire Bolt; **2:** Heal; **Q:** use a healing item; **R:** respawn after knockout; **Esc:** quit.
+
+The DM must assign a character to the connected player before combat actions will work. The preview is a first-person desktop integration client, not a finished headset build: it does **not** yet initialize OpenXR, read headset/controller tracking, render stereo eye views, or provide tracked hand controllers. The client state, transport, and scene replication are separated so an OpenXR input/render backend can be added without replacing the server protocol.
+
 ## Current limitations — read before treating it as a finished game
 
 This is a **networked prototype foundation**, not a finished commercial-scale RPG. The renderer currently uses procedural low-poly humanoid proxies and loaded 65x65 heightmap chunks; production character models, skeletal animation, full rigid-body physics, static-world collision, jumping and climbing (server-side player capsule collision against other players and living NPCs is implemented), caves/overhangs, terrain LOD, voice chat, matchmaking, and sophisticated behavior trees are not implemented. The Tkinter content workshop can author creature, item, and spell definitions. Custom weapons support melee or bow behavior, damage, reach, cooldown, and projectile speed; actual 3D models, animations, sounds, and spell effects must be supplied and mapped by the VR client. NPC AI includes threat-aware hostile combat (blocking, dodging, retreating, weapon switching, and archer strafing) plus friendly companions that engage nearby hostiles threatening the party before resuming follow behavior. These are tactical state-based behaviors, not full squad tactics or behavior trees. The server validates player movement speed and terrain-floor position and performs swept capsule collision against other players and living NPCs, but it does not yet provide static-world collision, jumping/falling simulation, TLS, account registration, persistent player accounts, or public-server hardening. The VR client is a separate project and must implement the documented protocol. GitHub Actions verifies Python compilation and server tests; it does not replace a real Windows desktop or headset integration test.
