@@ -20,6 +20,9 @@ DM_TOKEN = os.getenv("DND_DM_TOKEN", "")
 WORLD_PATH = Path(os.getenv("DND_WORLD", "worlds/server_world.json"))
 TICK_RATE = 10
 MAX_MESSAGE_BYTES = 256 * 1024
+MAX_PLAYER_SPEED = 8.0  # metres per second, horizontal root movement
+MAX_PLAYER_VERTICAL_SPEED = 6.0  # metres per second
+POSE_GRACE_DISTANCE = 1.25  # absorbs packet jitter and initial spawn correction
 
 CREATURES = {
     "goblin": {"name": "Goblin", "max_health": 24, "speed": 3.2, "team": "hostile", "damage": 4, "aggro": 14, "visual": {"model_id": "goblin", "animation_set": "humanoid", "color": "#78a85b", "scale": 0.9}},
@@ -207,7 +210,7 @@ class Session:
                 return
             client_id = str(uuid.uuid4())
             player_name = str(msg.get("name", "Player"))[:32]
-            self.clients[ws] = {"id": client_id, "role": role, "name": player_name, "entity_id": None}
+            self.clients[ws] = {"id": client_id, "role": role, "name": player_name, "entity_id": None, "last_pose_time": time.monotonic()}
             if role == "player":
                 self.world["players"][client_id] = {"id": client_id, "name": player_name, "position": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "health": 100, "max_health": 100, "entity_id": None}
             await self.send(ws, {"type": "welcome", "protocol": "dnd-vr/1", "client_id": client_id,
@@ -226,8 +229,22 @@ class Session:
             if role != "player":
                 raise ValueError("Only player clients send player_state")
             p = self.world["players"][client["id"]]
-            p["position"] = vec3(msg.get("position"))
-            p["rotation"] = vec3(msg.get("rotation", [0, 0, 0]), "rotation")
+            if p["health"] <= 0:
+                raise ValueError("Knocked-out players cannot move; request respawn")
+            new_position = vec3(msg.get("position"))
+            new_rotation = vec3(msg.get("rotation", [0, 0, 0]), "rotation")
+            now = time.monotonic()
+            elapsed = max(0.0, min(1.0, now - client.get("last_pose_time", now)))
+            old_position = p["position"]
+            horizontal_distance = math.hypot(new_position[0] - old_position[0], new_position[2] - old_position[2])
+            vertical_distance = abs(new_position[1] - old_position[1])
+            if horizontal_distance > MAX_PLAYER_SPEED * elapsed + POSE_GRACE_DISTANCE:
+                raise ValueError("Player movement exceeds the server speed limit")
+            if vertical_distance > MAX_PLAYER_VERTICAL_SPEED * elapsed + POSE_GRACE_DISTANCE:
+                raise ValueError("Player vertical movement exceeds the server speed limit")
+            p["position"] = new_position
+            p["rotation"] = new_rotation
+            client["last_pose_time"] = now
             if p.get("entity_id") is not None:
                 avatar = self.entity(p["entity_id"])
                 avatar["position"] = list(p["position"])
