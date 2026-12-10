@@ -262,7 +262,7 @@ class Session:
                      "speed": max(0, min(100, float(definition.get("speed", 2)))),
                      "team": definition.get("team", "neutral"),
                      "damage": max(0, min(10000, float(definition.get("damage", 0)))),
-                     "aggro": max(0, min(1000, float(definition.get("aggro", 0)))}
+                     "aggro": max(0, min(1000, float(definition.get("aggro", 0))))}
             if clean["team"] not in ("friendly", "hostile", "neutral"):
                 raise ValueError("team must be friendly, hostile, or neutral")
             self.world["definitions"]["creatures"][definition_id] = clean
@@ -276,7 +276,7 @@ class Session:
                      "type": str(definition.get("type", "misc"))[:24],
                      "damage": max(0, min(10000, float(definition.get("damage", 0)))),
                      "heal": max(0, min(10000, float(definition.get("heal", 0)))),
-                     "range": max(0, min(1000, float(definition.get("range", 0)))}
+                     "range": max(0, min(1000, float(definition.get("range", 0))))}
             self.world["definitions"]["items"][definition_id] = clean
             await self.emit("definition_updated", {"category": "item", "id": definition_id, "definition": clean})
         elif kind == "define_spell":
@@ -289,7 +289,7 @@ class Session:
                      "damage": max(0, min(10000, float(definition.get("damage", 0)))),
                      "heal": max(0, min(10000, float(definition.get("heal", 0)))),
                      "range": max(0, min(1000, float(definition.get("range", 10)))),
-                     "cooldown": max(0, min(3600, float(definition.get("cooldown", 1)))}
+                     "cooldown": max(0, min(3600, float(definition.get("cooldown", 1))))}
             self.world["definitions"]["spells"][definition_id] = clean
             await self.emit("definition_updated", {"category": "spell", "id": definition_id, "definition": clean})
         elif kind == "give_item":
