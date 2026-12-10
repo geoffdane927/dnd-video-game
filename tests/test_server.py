@@ -191,6 +191,10 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         response = self.player.messages[-1]
         self.assertEqual(response["type"], "terrain_chunks")
         self.assertEqual(response["chunks"]["1,-1"]["heights"][3][2:4], [4.5, 5.5])
+        self.session.save()
+        reloaded = server.Session()
+        self.assertIn("1,-1", reloaded.world["terrain"]["chunks"])
+        self.assertEqual(reloaded.world["terrain"]["chunks"]["1,-1"]["heights"][4][3], 7.5)
 
     async def test_invalid_vector_is_rejected(self):
         with self.assertRaises(ValueError):
