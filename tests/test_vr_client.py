@@ -54,6 +54,11 @@ class WorldStateTests(unittest.TestCase):
         self.assertTrue(self.state.apply_event("entity_despawned", {"entity_id": 2}, 13))
         self.assertNotIn("2", self.state.entities)
 
+    def test_stale_revision_is_ignored(self):
+        self.assertTrue(self.state.apply_event("entity_despawned", {"entity_id": 1}, 9))
+        self.assertIn("1", self.state.entities)
+        self.assertEqual(self.state.revision, 10)
+
     def test_revision_gap_requests_resynchronization(self):
         self.assertFalse(self.state.apply_event("entity_despawned", {"entity_id": 1}, 12))
         self.assertIn("1", self.state.entities)
