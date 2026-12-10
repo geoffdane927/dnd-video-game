@@ -12,6 +12,7 @@ import pygame
 from pygame.locals import DOUBLEBUF, OPENGL, QUIT, KEYDOWN, MOUSEBUTTONDOWN, MOUSEBUTTONUP, MOUSEMOTION
 from OpenGL.GL import *
 from OpenGL.GLU import gluPerspective, gluLookAt, gluSphere, gluNewQuadric, gluDeleteQuadric
+from network_client import NetworkClient
 
 
 APP_TITLE = "Dungeon Master Studio"
@@ -134,6 +135,11 @@ class Studio:
         self.font = pygame.font.SysFont("segoeui", 18)
         self.small_font = pygame.font.SysFont("segoeui", 14)
         self.world = World()
+        self.net = NetworkClient.from_environment()
+        self.network_label = "Offline editor"
+        if self.net:
+            self.net.start()
+            self.network_label = "Connecting to campaign server..."
         self.undo_stack = []
         self.redo_stack = []
         self.camera = Camera()
@@ -230,7 +236,7 @@ class Studio:
         s.fill((0, 0, 0, 0))
         pygame.draw.rect(s, (19, 25, 32, 238), (14, 14, 440, 54), border_radius=8)
         self._text(s, "DUNGEON MASTER STUDIO", 30, 27, self.font, (238, 242, 248))
-        self._text(s, "PYTHON / CUSTOM OPENGL", 270, 32, self.small_font, (137, 165, 188))
+        self._text(s, self.network_label, 270, 32, self.small_font, (137, 205, 168) if self.net else (137, 165, 188))
 
         pygame.draw.rect(s, (20, 27, 35, 238), (14, 82, PANEL_WIDTH, 550), border_radius=8)
         self._text(s, "WORLD TOOLS", 30, 98, self.font, (225, 232, 240))
@@ -356,6 +362,7 @@ class Studio:
             return
         self.redo_stack.append(self.world.heights.copy())
         self.world.heights = self.undo_stack.pop()
+        self._publish_terrain()
         self.status = "Terrain edit undone."
 
     def _redo(self):
@@ -364,6 +371,7 @@ class Studio:
             return
         self.undo_stack.append(self.world.heights.copy())
         self.world.heights = self.redo_stack.pop()
+        self._publish_terrain()
         self.status = "Terrain edit redone."
 
     def _sculpt(self, mx: int, my: int):
@@ -390,11 +398,92 @@ class Studio:
                     patch = self.world.heights[max(0, z-1):min(GRID_SIZE, z+2),
                                                 max(0, x-1):min(GRID_SIZE, x+2)]
                     self.world.heights[z, x] += (float(patch.mean()) - self.world.heights[z, x]) * falloff * 0.25
+        self._publish_terrain()
+
+    def _publish_terrain(self):
+        if self.net and self.net.connected.is_set():
+            self.net.send({
+                "type": "terrain_patch", "x": 0, "z": 0,
+                "heights": self.world.heights.astype(float).tolist()
+            })
+
+    def _apply_server_entity(self, item):
+        entity_id = int(item["id"])
+        existing = next((e for e in self.world.entities if e.id == entity_id), None)
+        definition_id = item.get("definition_id", "unknown")
+        definitions = getattr(self, "server_definitions", {}).get("creatures", {})
+        display_name = item.get("name") or definitions.get(definition_id, {}).get("name") or definition_id
+        if existing is None:
+            existing = Entity(entity_id, display_name, tuple(item.get("position", [0, 0, 0])))
+            self.world.entities.append(existing)
+        existing.kind = display_name
+        existing.position = list(item.get("position", [0, 0, 0]))
+        existing.health = item.get("health", 100)
+        existing.ai = item.get("ai_mode", "idle")
+        existing.direct_control = item.get("possessed_by") is not None
+        self.world.next_id = max(self.world.next_id, entity_id + 1)
+
+    def _apply_server_world(self, world):
+        terrain = world.get("terrain", {})
+        heights = np.asarray(terrain.get("heights", []), dtype=np.float32)
+        if heights.shape == (GRID_SIZE, GRID_SIZE):
+            self.world.heights = heights
+        self.server_definitions = world.get("definitions", {})
+        self.world.entities.clear()
+        for item in world.get("entities", {}).values():
+            self._apply_server_entity(item)
+        self.world.next_id = int(world.get("next_entity_id", self.world.next_id))
+        self.status = "Connected: authoritative campaign state received."
+
+    def _poll_network(self):
+        if not self.net:
+            return
+        for message in self.net.poll():
+            kind = message.get("type")
+            if kind in ("welcome", "snapshot"):
+                self._apply_server_world(message.get("world", {}))
+                self.network_label = "LIVE CAMPAIGN SERVER"
+            elif kind == "connection_status":
+                self.network_label = "Reconnecting..." if not self.net.connected.is_set() else "LIVE CAMPAIGN SERVER"
+                self.status = "Network: " + message.get("message", "connection lost")
+            elif kind == "error":
+                self.status = "Server error: " + message.get("message", "unknown error")
+            elif kind == "event":
+                event = message.get("event")
+                data = message.get("data", {})
+                if event == "entity_spawned":
+                    self._apply_server_entity(data["entity"])
+                elif event == "entity_despawned":
+                    self.world.entities = [e for e in self.world.entities if e.id != int(data["entity_id"])]
+                elif event in ("entity_moved", "entity_state"):
+                    entity = next((e for e in self.world.entities if e.id == int(data["entity_id"])), None)
+                    if entity:
+                        entity.position = list(data.get("position", entity.position))
+                elif event == "entity_updated":
+                    self._apply_server_entity(data["entity"])
+                elif event == "terrain_changed":
+                    patch = np.asarray(data["heights"], dtype=np.float32)
+                    z, x = int(data["z"]), int(data["x"])
+                    self.world.heights[z:z + patch.shape[0], x:x + patch.shape[1]] = patch
+                elif event == "possession_changed":
+                    entity = next((e for e in self.world.entities if e.id == int(data["entity_id"])), None)
+                    if entity:
+                        entity.direct_control = bool(data.get("possessed"))
+                elif event == "player_joined":
+                    self.status = f"Player joined: {data.get('name', 'Player')}"
+                elif event == "client_left":
+                    self.status = f"Client left: {data.get('name', 'Player')}"
 
     def _spawn(self, kind: str):
         p = self.camera.position + self.camera.forward() * 14.0
-        self.world.spawn(kind, (float(p[0]), 1.0, float(p[2])))
-        self.status = f"Spawned {kind} placeholder. AI is a planned milestone."
+        if self.net and self.net.connected.is_set():
+            creature_id = {"Goblin": "goblin", "Guard": "guard", "Training Dummy": "dummy"}.get(kind, kind.lower().replace(" ", "_"))
+            self.net.send({"type": "spawn", "creature_id": creature_id,
+                           "position": [float(p[0]), 0.0, float(p[2])]})
+            self.status = f"Spawn request sent: {kind}"
+        else:
+            self.world.spawn(kind, (float(p[0]), 1.0, float(p[2])))
+            self.status = f"Spawned local {kind} placeholder."
 
     def _handle_click(self, pos):
         x, y = pos
@@ -442,7 +531,9 @@ class Studio:
                     elif event.key == pygame.K_y and event.mod & pygame.KMOD_CTRL:
                         self._redo()
                     elif event.key == pygame.K_F5:
-                        self.world.save(SAVE_FILE); self.status = f"Saved {SAVE_FILE}"
+                        self.world.save(SAVE_FILE)
+                        if self.net and self.net.connected.is_set(): self.net.send({"type": "save_world"})
+                        self.status = f"Saved {SAVE_FILE}"
                     elif event.key == pygame.K_F9:
                         try:
                             self.world.load(SAVE_FILE); self.undo_stack.clear(); self.redo_stack.clear(); self.status = f"Loaded {SAVE_FILE}"
@@ -465,6 +556,7 @@ class Studio:
                     self.camera.yaw -= event.rel[0] * self.camera.sensitivity
                     self.camera.pitch = max(-1.45, min(0.2, self.camera.pitch - event.rel[1] * self.camera.sensitivity))
 
+            self._poll_network()
             self.camera.update(pygame.key.get_pressed(), dt)
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
             glMatrixMode(GL_MODELVIEW); glLoadIdentity()
@@ -473,6 +565,8 @@ class Studio:
             self._draw_entities()
             self._draw_ui()
             pygame.display.flip()
+        if self.net:
+            self.net.close()
         pygame.quit()
 
 
