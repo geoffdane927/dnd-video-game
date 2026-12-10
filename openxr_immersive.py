@@ -275,7 +275,9 @@ void main() { out_color = vec4(color, 1.0); }
         from xr.utils import GraphicsAPI, Matrix4x4f
         if self.head_origin is None:
             self.head_origin = [float(view.pose.position.x), float(view.pose.position.y), float(view.pose.position.z)]
+            self.head_origin_yaw, _ = self._head_angles(view.pose.orientation)
             self.base_position = list(self.position)
+            self.base_yaw = self.yaw
         GL.glClearColor(0.38, 0.58, 0.78, 1.0)
         GL.glClear(GL.GL_COLOR_BUFFER_BIT | GL.GL_DEPTH_BUFFER_BIT)
         GL.glEnable(GL.GL_DEPTH_TEST)
