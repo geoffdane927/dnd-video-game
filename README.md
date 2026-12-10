@@ -155,7 +155,7 @@ chunk-create 1 0
 chunk-height 1 0 32 32 4.5
 ```
 
-Player client IDs are printed in the console when players join. Assigning an entity gives that VR player control of its character; the server then replicates the character transform and validates their attacks, items, and spells.
+Player client IDs are printed in the console when players join. Assigning an entity gives that VR player control of its character; the server then replicates the character transform and validates their attacks, items, and spells. Assigned character health is mirrored to the player health state, including NPC damage, DM damage, healing items, spells, and respawn.
 
 ## Editor controls
 
