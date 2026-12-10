@@ -13,7 +13,7 @@ A Python-based Dungeon Master editor and authoritative multiplayer server for a 
 - Server commands for spawning/despawning creatures, AI mode changes, direct possession/release, entity movement/damage, terrain patches, inventory grants, and spell casting.
 - Runtime creature, item, and spell definitions.
 - Basic server-side terrain grounding and entity-to-entity separation for NPCs.
-- Simple server-side NPC wander, follow, and hostile target-seeking behavior.
+- Server-side NPC wander/follow behavior plus tactical hostile combat: threat-based targeting, reactive blocking, dodging, retreat, range-aware weapon switching, and archer strafing.
 - Command-line Dungeon Master client for testing without a VR headset.
 - Full engine-independent VR networking contract in [vr_protocol.md](vr_protocol.md).
 
