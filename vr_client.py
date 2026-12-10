@@ -305,7 +305,7 @@ class DesktopInput:
 
 class VRPreview:
     """Playable first-person network client and desktop preview of the VR scene."""
-    def __init__(self, server: str, name: str):
+    def __init__(self, server: str, name: str, use_openxr: bool = False):
         pygame.init()
         pygame.display.set_caption("Dungeon Adventure — Player Client (Desktop Preview)")
         pygame.display.set_mode((1280, 720), DOUBLEBUF | OPENGL)
@@ -314,6 +314,15 @@ class VRPreview:
         self.connection = PlayerConnection(server, name)
         self.world = WorldState()
         self.input = DesktopInput()
+        self.openxr = None
+        self.xr_origin = None
+        self.xr_origin_yaw = 0.0
+        self.xr_base_position = None
+        self.xr_base_yaw = 0.0
+        if use_openxr:
+            from openxr_tracking import OpenXRTracking
+            self.openxr = OpenXRTracking()
+            self.openxr.start()
         self.running = True
         self.status = "Connecting..."
         self.position = [0.0, 0.0, 0.0]
@@ -460,17 +469,35 @@ class VRPreview:
         if needed:
             self.connection.send({"type": "request_chunks", "chunks": needed})
 
+    @staticmethod
+    def _head_yaw(orientation: list[float]) -> float:
+        x, y, z, w = orientation
+        return -math.atan2(2.0 * (w * y + x * z), 1.0 - 2.0 * (y * y + z * z))
+
     def _movement(self, dt: float, keys):
         speed = 7.6 if keys[pygame.K_LSHIFT] else 4.5
-        forward = (1.0 if keys[pygame.K_w] else 0.0) - (1.0 if keys[pygame.K_s] else 0.0)
-        strafe = (1.0 if keys[pygame.K_d] else 0.0) - (1.0 if keys[pygame.K_a] else 0.0)
-        length = math.hypot(forward, strafe)
-        if length > 0:
-            forward, strafe = forward/length, strafe/length
-            dx = (math.sin(self.yaw)*forward + math.cos(self.yaw)*strafe) * speed * dt
-            dz = (math.cos(self.yaw)*forward - math.sin(self.yaw)*strafe) * speed * dt
-            self.position[0] += dx
-            self.position[2] += dz
+        tracked_head = self.openxr.latest().get("head") if self.openxr else None
+        if tracked_head:
+            head_position = tracked_head["position"]
+            head_yaw = self._head_yaw(tracked_head["orientation"])
+            if self.xr_origin is None:
+                self.xr_origin = list(head_position)
+                self.xr_origin_yaw = head_yaw
+                self.xr_base_position = list(self.position)
+                self.xr_base_yaw = self.yaw
+            self.position[0] = self.xr_base_position[0] + head_position[0] - self.xr_origin[0]
+            self.position[2] = self.xr_base_position[2] - head_position[2] + self.xr_origin[2]
+            self.yaw = self.xr_base_yaw + head_yaw - self.xr_origin_yaw
+        else:
+            forward = (1.0 if keys[pygame.K_w] else 0.0) - (1.0 if keys[pygame.K_s] else 0.0)
+            strafe = (1.0 if keys[pygame.K_d] else 0.0) - (1.0 if keys[pygame.K_a] else 0.0)
+            length = math.hypot(forward, strafe)
+            if length > 0:
+                forward, strafe = forward/length, strafe/length
+                dx = (math.sin(self.yaw)*forward + math.cos(self.yaw)*strafe) * speed * dt
+                dz = (math.cos(self.yaw)*forward - math.sin(self.yaw)*strafe) * speed * dt
+                self.position[0] += dx
+                self.position[2] += dz
         ground = self.world.terrain_height(self.position[0], self.position[2])
         if keys[pygame.K_SPACE] and self.on_ground:
             self.vertical_velocity = 5.0
@@ -629,7 +656,7 @@ class VRPreview:
                 for event in pygame.event.get():
                     if event.type == QUIT:
                         self.running = False
-                    elif event.type == MOUSEMOTION:
+                    elif event.type == MOUSEMOTION and not self.openxr:
                         dx, dy = event.rel
                         self.yaw += dx * 0.0025
                         self.pitch = max(-1.35, min(1.35, self.pitch - dy * 0.0025))
@@ -650,12 +677,15 @@ class VRPreview:
                             self.connection.send({"type": "chat", "text": "Hello!"})
                 if self.world.connected and not self.world.knocked_out:
                     self._movement(dt, pygame.key.get_pressed())
+                xr_status = f" | {self.openxr.status}" if self.openxr else ""
                 pygame.display.set_caption(
-                    f"Dungeon Adventure | {self.status} | HP {self.world.player.get('health', 100)}"
+                    f"Dungeon Adventure | {self.status}{xr_status} | HP {self.world.player.get('health', 100)}"
                 )
                 self._render()
         finally:
             self.connection.close()
+            if self.openxr:
+                self.openxr.close()
             for display_list in self.terrain_lists.values():
                 glDeleteLists(display_list, 1)
             if self.quadric:
@@ -667,8 +697,10 @@ def main():
     parser = argparse.ArgumentParser(description="Dungeon Adventure player client (desktop preview)")
     parser.add_argument("--server", default=os.getenv("DND_SERVER_URL", DEFAULT_SERVER))
     parser.add_argument("--name", default=os.getenv("DND_PLAYER_NAME", "Adventurer"))
+    parser.add_argument("--openxr", action="store_true",
+                        help="Use an installed OpenXR runtime for HMD tracking (desktop mirror only)")
     args = parser.parse_args()
-    VRPreview(args.server, args.name).run()
+    VRPreview(args.server, args.name, use_openxr=args.openxr).run()
 
 
 if __name__ == "__main__":
