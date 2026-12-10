@@ -370,6 +370,10 @@ class Session:
             await self.emit("terrain_chunk_changed", {"key": key, "chunk_x": chunk_x,
                                                        "chunk_z": chunk_z, "x": x, "z": z,
                                                        "heights": clean})
+            for entity_id in self.snap_all_entities_to_terrain():
+                entity = self.world["entities"][str(entity_id)]
+                await self.broadcast({"type": "event", "event": "entity_state", "data": {
+                    "entity_id": entity_id, "position": entity["position"], "rotation": entity["rotation"]}})
         elif kind == "terrain_patch":
             terrain = self.world["terrain"]
             x, z = int(msg.get("x", -1)), int(msg.get("z", -1))
@@ -387,6 +391,10 @@ class Session:
                 terrain["heights"][z + rz][x:x + len(row)] = row
             terrain["chunks"]["0,0"]["heights"] = terrain["heights"]
             await self.emit("terrain_changed", {"x": x, "z": z, "heights": clean})
+            for entity_id in self.snap_all_entities_to_terrain():
+                entity = self.world["entities"][str(entity_id)]
+                await self.broadcast({"type": "event", "event": "entity_state", "data": {
+                    "entity_id": entity_id, "position": entity["position"], "rotation": entity["rotation"]}})
         elif kind == "define_creature":
             definition_id = str(msg.get("definition_id", "")).lower()[:48]
             definition = msg.get("definition")
@@ -559,6 +567,15 @@ class Session:
         height = self.terrain_height(entity["position"][0], entity["position"][2])
         if height is not None:
             entity["position"][1] = height
+
+    def snap_all_entities_to_terrain(self) -> list[int]:
+        changed = []
+        for entity in self.world["entities"].values():
+            before = entity["position"][1]
+            self.snap_entity_to_ground(entity)
+            if abs(entity["position"][1] - before) > 1e-5:
+                changed.append(entity["id"])
+        return changed
 
     def resolve_entity_collisions(self) -> list[int]:
         entities = [e for e in self.world["entities"].values() if e.get("alive", True)]
