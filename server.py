@@ -733,7 +733,7 @@ class Session:
                             else:
                                 attack_key = f"npc:{entity['id']}:{target['id']}:{weapon_id}"
                                 now = time.monotonic()
-                                cooldown = max(0.1, min(30.0, float(weapon_def.get("cooldown", 1.25))))
+                                cooldown = max(0.1, min(30.0, float(weapon_def.get("cooldown", 0.55))))
                                 if now - self.last_attack.get(attack_key, 0.0) >= cooldown:
                                     damage = max(0.0, min(10000.0, float(weapon_def.get("damage", 0))))
                                     target["health"] = max(0, target["health"] - damage)
