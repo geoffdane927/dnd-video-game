@@ -227,7 +227,14 @@ Controls in this preview:
 - **Left mouse:** attack the nearest in-range hostile with the assigned character's weapon.
 - **1:** Fire Bolt; **2:** Heal; **Q:** use a healing item; **R:** respawn after knockout; **Esc:** quit.
 
-The DM must assign a character to the connected player before combat actions will work. The preview is a first-person desktop integration client, not a finished headset build: it does **not** yet initialize OpenXR, read headset/controller tracking, render stereo eye views, or provide tracked hand controllers. The client state, transport, and scene replication are separated so an OpenXR input/render backend can be added without replacing the server protocol.
+The DM must assign a character to the connected player before combat actions will work. The default preview is a first-person desktop integration client. An optional OpenXR tracking backend is now included: install `requirements-vr.txt`, install/start a working OpenXR runtime (such as SteamVR or Meta's runtime), then launch with `--openxr`:
+
+```powershell
+py -m pip install -r requirements-vr.txt
+python vr_client.py --server ws://127.0.0.1:8765 --name "Player 1" --openxr
+```
+
+OpenXR currently supplies headset pose and left/right grip-pose tracking for room-scale position and heading; the desktop window remains the rendered mirror. This is **not yet full immersive VR**: OpenXR stereo swapchain rendering, headset display output, controller buttons/triggers/thumbsticks, and hand-driven weapon interaction are still unfinished. The client state, transport, and scene replication are separated from tracking so the OpenXR renderer/input layer can grow without changing the server protocol. A working OpenXR runtime is required; installing the Python package alone does not provide a headset runtime.
 
 ## Current limitations — read before treating it as a finished game
 
