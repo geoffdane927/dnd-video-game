@@ -376,6 +376,8 @@ class Session:
             if entity["health"] <= 0:
                 entity["alive"] = False
             await self.emit("entity_damaged", {"entity_id": entity["id"], "amount": amount, "health": entity["health"], "alive": entity["alive"]})
+            for synced_player in self.sync_player_from_entity(entity):
+                await self.emit("player_health_changed", {"player": synced_player})
         elif kind == "request_chunks":
             requested = msg.get("chunks", [])
             if not isinstance(requested, list) or len(requested) > 64:
@@ -571,6 +573,8 @@ class Session:
             target["alive"] = target["health"] > 0
             await self.emit("entity_damaged", {"entity_id": target["id"], "amount": damage,
                                                "health": target["health"], "alive": target["alive"]})
+            for synced_player in self.sync_player_from_entity(target):
+                await self.emit("player_health_changed", {"player": synced_player})
             action = "bow_release" if item.get("weapon_class") == "bow" else "slash"
             await self.emit("combat_action", {"actor_id": attacker["id"], "action": action,
                                                "weapon_id": item_id, "target_id": target["id"],
