@@ -377,7 +377,7 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         player_id = self.session.clients[self.player]["id"]
         self.session.world["players"][player_id]["position"] = [0, 0, 0]
         enemy = self.session.world["entities"]["2"]
-        enemy["position"] = [2, 0, 0]
+        enemy["position"] = [1.5, 0, 0]
         before = enemy["health"]
         self.session.last_attack["friendly:1:2:iron_sword"] = server.time.monotonic() - 5
         await self.session.ai_tick()
