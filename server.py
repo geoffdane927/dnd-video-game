@@ -185,6 +185,7 @@ class Session:
                     continue
                 try:
                     entity_id = int(raw_entity.get("id"))
+                    definition_id = str(raw_entity.get("definition_id", "")).strip()[:64]
                     position = vec3(raw_entity.get("position"))
                     rotation = rotation3(raw_entity.get("rotation", [0, 0, 0]))
                     home_position = vec3(raw_entity.get("home_position", position), "home_position")
@@ -192,12 +193,14 @@ class Session:
                     max_health = float(raw_entity.get("max_health", health))
                 except (TypeError, ValueError, OverflowError):
                     continue
-                if (entity_id <= 0 or not math.isfinite(health) or not math.isfinite(max_health)
-                        or max_health < 0 or health < 0 or health > max_health):
+                if (entity_id <= 0 or not definition_id or not math.isfinite(health)
+                        or not math.isfinite(max_health) or max_health < 0
+                        or health < 0 or health > max_health):
                     continue
                 entity = dict(raw_entity)
                 entity.update({
-                    "id": entity_id, "position": position, "rotation": rotation,
+                    "id": entity_id, "definition_id": definition_id,
+                    "position": position, "rotation": rotation,
                     "health": health, "max_health": max_health,
                     "alive": bool(raw_entity.get("alive", health > 0)) and health > 0,
                     "inventory": raw_entity.get("inventory", []) if isinstance(raw_entity.get("inventory", []), list) else [],
