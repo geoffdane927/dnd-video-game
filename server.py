@@ -179,10 +179,35 @@ class Session:
             saved_entities = saved.get("entities", [])
             if not isinstance(saved_entities, list):
                 saved_entities = []
-            self.world["entities"] = {
-                str(e["id"]): e for e in saved_entities
-                if isinstance(e, dict) and e.get("id") is not None
-            }
+            clean_entities = {}
+            for raw_entity in saved_entities:
+                if not isinstance(raw_entity, dict):
+                    continue
+                try:
+                    entity_id = int(raw_entity.get("id"))
+                    position = vec3(raw_entity.get("position"))
+                    rotation = rotation3(raw_entity.get("rotation", [0, 0, 0]))
+                    health = float(raw_entity.get("health", 0))
+                    max_health = float(raw_entity.get("max_health", health))
+                except (TypeError, ValueError, OverflowError):
+                    continue
+                if (entity_id <= 0 or not math.isfinite(health) or not math.isfinite(max_health)
+                        or max_health < 0 or health < 0 or health > max_health):
+                    continue
+                entity = dict(raw_entity)
+                entity.update({
+                    "id": entity_id, "position": position, "rotation": rotation,
+                    "health": health, "max_health": max_health,
+                    "alive": bool(raw_entity.get("alive", health > 0)) and health > 0,
+                    "inventory": raw_entity.get("inventory", []) if isinstance(raw_entity.get("inventory", []), list) else [],
+                    "ai_mode": str(raw_entity.get("ai_mode", "idle")),
+                    "team": str(raw_entity.get("team", "neutral")),
+                    "name": str(raw_entity.get("name", raw_entity.get("definition_id", "Entity"))),
+                    "home_position": vec3(raw_entity.get("home_position", position), "home_position"),
+                })
+                entity.setdefault("possessed_by", None)
+                clean_entities[str(entity_id)] = entity
+            self.world["entities"] = clean_entities
             self.world["next_entity_id"] = max(
                 int(saved.get("next_entity_id", 1)),
                 max((int(k) for k in self.world["entities"]), default=0) + 1,
