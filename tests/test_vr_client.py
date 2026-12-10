@@ -1,6 +1,7 @@
+import math
 import unittest
 
-from vr_client import WorldState
+from vr_client import WorldState, VRPreview
 
 
 def flat_chunk(height=0.0):
@@ -33,6 +34,19 @@ class WorldStateTests(unittest.TestCase):
                 "available_chunks": ["0,0"],
             },
         }, "player-a")
+
+    def test_headset_quaternion_converts_to_yaw_and_pitch(self):
+        yaw, pitch = VRPreview._head_angles([0.0, 0.0, 0.0, 1.0])
+        self.assertAlmostEqual(yaw, 0.0)
+        self.assertAlmostEqual(pitch, 0.0)
+        half = 0.25 * 3.141592653589793
+        yaw, pitch = VRPreview._head_angles([0.0, 0.0, 0.0, 1.0])
+        self.assertAlmostEqual(yaw, 0.0)
+        self.assertAlmostEqual(pitch, 0.0)
+        half = 3.141592653589793 / 4.0
+        yaw, pitch = VRPreview._head_angles([0.0, math.sin(half), 0.0, math.cos(half)])
+        self.assertAlmostEqual(yaw, -3.141592653589793 / 2.0)
+        self.assertAlmostEqual(pitch, 0.0)
 
     def test_snapshot_builds_local_player_and_world(self):
         self.assertEqual(self.state.player["health"], 90)
