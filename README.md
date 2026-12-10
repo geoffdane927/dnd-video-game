@@ -60,7 +60,7 @@ $env:DND_DM_TOKEN = "the-same-secret-used-by-server"
 python main.py
 \`\`\`
 
-The editor can run offline or connect directly to the authoritative server. To enable live editing, set `DND_SERVER_URL` and `DND_DM_TOKEN` in the same terminal before launching it. The editor then loads the server's current world, publishes terrain sculpting and entity commands, and receives changes made by other connected clients. F5 saves locally and on the server; F9 requests a fresh server snapshot when online.
+The editor can run offline or connect directly to the authoritative server. To enable live editing, set `DND_SERVER_URL` and `DND_DM_TOKEN` in the same terminal before launching it. The editor then loads the server's current world, publishes terrain sculpting and entity commands, and receives changes made by other connected clients. F5 saves locally and on the server; F9 requests a fresh server snapshot when online. Press N to create a neighboring terrain chunk; loaded chunks can be sculpted and are synchronized to the server.
 
 ## Run the multiplayer server
 
