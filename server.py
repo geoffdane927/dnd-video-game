@@ -177,6 +177,14 @@ class Session:
             p = self.world["players"][client["id"]]
             p["position"] = vec3(msg.get("position"))
             p["rotation"] = vec3(msg.get("rotation", [0, 0, 0]), "rotation")
+            if p.get("entity_id") is not None:
+                avatar = self.entity(p["entity_id"])
+                avatar["position"] = list(p["position"])
+                avatar["rotation"] = list(p["rotation"])
+                await self.broadcast({"type": "event", "event": "entity_state", "data": {
+                    "entity_id": avatar["id"], "position": avatar["position"],
+                    "rotation": avatar["rotation"], "controlled_by": client["id"]
+                }}, exclude=ws)
             await self.broadcast({"type": "event", "event": "player_state", "data": p}, exclude=ws)
             return
         if kind == "player_respawn":
