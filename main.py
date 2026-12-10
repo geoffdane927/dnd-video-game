@@ -503,6 +503,7 @@ class Studio:
         existing.ai = item.get("ai_mode", "idle")
         existing.direct_control = item.get("possessed_by") is not None
         self.world.next_id = max(self.world.next_id, entity_id + 1)
+        if self.selected_entity_id is None: self.selected_entity_id = entity_id
 
     def _apply_server_world(self, world):
         terrain = world.get("terrain", {})
@@ -591,7 +592,8 @@ class Studio:
                            "position": [float(p[0]), 0.0, float(p[2])]})
             self.status = f"Spawn request sent: {kind}"
         else:
-            self.world.spawn(kind, (float(p[0]), 1.0, float(p[2])))
+            entity = self.world.spawn(kind, (float(p[0]), 1.0, float(p[2])))
+            self.selected_entity_id = entity.id
             self.status = f"Spawned local {kind} placeholder."
 
     def _handle_click(self, pos):
@@ -679,10 +681,16 @@ class Studio:
                         if self.net and self.net.connected.is_set(): self.net.send({"type": "save_world"})
                         self.status = f"Saved {SAVE_FILE}"
                     elif event.key == pygame.K_F9:
-                        try:
-                            self.world.load(SAVE_FILE); self.undo_stack.clear(); self.redo_stack.clear(); self.status = f"Loaded {SAVE_FILE}"
-                        except Exception as exc:
-                            self.status = f"Load failed: {exc}"
+                        if self.net and self.net.connected.is_set():
+                            self.net.send({"type": "request_snapshot"})
+                            self.status = "Refreshing authoritative server world..."
+                        else:
+                            try:
+                                self.world.load(SAVE_FILE); self.undo_stack.clear(); self.redo_stack.clear()
+                                self.selected_entity_id = None
+                                self.status = f"Loaded {SAVE_FILE}"
+                            except Exception as exc:
+                                self.status = f"Load failed: {exc}"
                 elif event.type == MOUSEBUTTONDOWN:
                     if event.button == 3:
                         self.mouse_look = True
