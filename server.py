@@ -35,7 +35,8 @@ CREATURES = {
 ITEMS = {
     "iron_sword": {"name": "Iron Sword", "type": "weapon", "weapon_class": "melee", "damage": 12, "range": 2.4, "cooldown": 0.55, "visual": {"model_id": "iron_sword", "icon_id": "iron_sword_icon", "color": "#b8c0ca", "scale": 1.0}},
     "wooden_staff": {"name": "Wooden Staff", "type": "weapon", "weapon_class": "melee", "damage": 6, "range": 2.0, "cooldown": 0.7, "visual": {"model_id": "wooden_staff", "icon_id": "wooden_staff_icon", "color": "#9b7448", "scale": 1.0}},
-    "shortbow": {"name": "Shortbow", "type": "weapon", "weapon_class": "bow", "damage": 9, "range": 18.0, "cooldown": 1.6, "projectile_speed": 22.0, "visual": {"model_id": "shortbow", "icon_id": "shortbow_icon", "color": "#8a6039", "scale": 1.0}},\n    "health_potion": {"name": "Health Potion", "type": "consumable", "heal": 30, "visual": {"model_id": "health_potion", "icon_id": "health_potion_icon", "color": "#d94c61", "scale": 1.0}},
+    "shortbow": {"name": "Shortbow", "type": "weapon", "weapon_class": "bow", "damage": 9, "range": 18.0, "cooldown": 1.6, "projectile_speed": 22.0, "visual": {"model_id": "shortbow", "icon_id": "shortbow_icon", "color": "#8a6039", "scale": 1.0}},
+    "health_potion": {"name": "Health Potion", "type": "consumable", "heal": 30, "visual": {"model_id": "health_potion", "icon_id": "health_potion_icon", "color": "#d94c61", "scale": 1.0}},
 }
 SPELLS = {
     "fire_bolt": {"name": "Fire Bolt", "type": "projectile", "damage": 18, "range": 24, "cooldown": 2.0, "visual": {"effect_id": "fire_bolt", "particle_style": "flame", "color": "#ff7138"}},
