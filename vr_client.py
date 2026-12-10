@@ -325,6 +325,7 @@ class VRPreview:
         self.last_frame = time.monotonic()
         self.terrain_lists: dict[str, int] = {}
         self.requested_chunks: set[str] = set()
+        self.motion: dict[str, tuple[list[float], list[float], float]] = {}
         self.quadric = None
         self.connection.start()
         self._setup_gl()
@@ -390,6 +391,7 @@ class VRPreview:
                 self.world.client_id = message.get("client_id")
                 self.requested_chunks.clear()
                 self.world.load_snapshot(message.get("world", {}), self.world.client_id)
+                self.motion.clear()
                 self.position = list(self.world.player.get("position", [0, 0, 0]))
                 self.yaw = float(self.world.player.get("rotation", [0, 0, 0])[1])
                 self.world.connected = True
@@ -403,10 +405,29 @@ class VRPreview:
             elif kind == "event":
                 event = message.get("event", "")
                 revision = message.get("revision")
-                if not self.world.apply_event(event, message.get("data", {}), revision):
+                data = message.get("data", {})
+                motion_key = None
+                previous_position = None
+                if event in ("entity_state", "entity_moved"):
+                    motion_key = f"entity:{data.get('entity_id')}"
+                    current = self.world.entities.get(str(data.get("entity_id")))
+                    previous_position = list(current.get("position", [0, 0, 0])) if current else None
+                elif event == "player_state":
+                    player_id = str(data.get("id", ""))
+                    motion_key = f"player:{player_id}"
+                    current = self.world.players.get(player_id)
+                    previous_position = list(current.get("position", [0, 0, 0])) if current else None
+                if not self.world.apply_event(event, data, revision):
                     self.connection.send({"type": "request_snapshot"})
                     self.status = "Resynchronizing world..."
                     continue
+                if motion_key and previous_position is not None:
+                    target_state = (self.world.entities.get(motion_key.split(":", 1)[1])
+                                    if motion_key.startswith("entity:") else
+                                    self.world.players.get(motion_key.split(":", 1)[1]))
+                    if target_state:
+                        self.motion[motion_key] = (previous_position,
+                            list(target_state.get("position", previous_position)), time.monotonic())
                 if event in ("terrain_chunk_created", "terrain_chunk_changed", "terrain_changed"):
                     self._rebuild_terrain()
                 if event == "terrain_chunk_changed" and message.get("data", {}).get("key") not in self.world.chunks:
@@ -524,6 +545,16 @@ class VRPreview:
             message["target_id"] = target["id"]
         self.connection.send(message)
 
+    def _interpolated_position(self, key: str, target: list[float]) -> list[float]:
+        motion = self.motion.get(key)
+        if not motion:
+            return list(target)
+        start, end, started = motion
+        blend = min(1.0, max(0.0, (time.monotonic() - started) / 0.10))
+        if blend >= 1.0:
+            self.motion.pop(key, None)
+        return [start[i] + (end[i] - start[i]) * blend for i in range(3)]
+
     def _draw_entity(self, entity: dict[str, Any], color, scale: float = 1.0):
         position = entity.get("position", [0,0,0])
         glPushMatrix()
@@ -571,11 +602,15 @@ class VRPreview:
                     color = (0.75, 0.72, 0.62)
             else:
                 color = {"hostile": (0.72,0.18,0.15), "friendly": (0.2,0.45,0.85)}.get(team, (0.7,0.7,0.7))
-            self._draw_entity(entity, color, float(visual.get("scale", 1.0)))
+            smooth = dict(entity)
+            smooth["position"] = self._interpolated_position(f"entity:{entity['id']}", entity.get("position", [0,0,0]))
+            self._draw_entity(smooth, color, float(visual.get("scale", 1.0)))
         for player_id, player in self.world.players.items():
             if player_id == self.world.client_id:
                 continue
-            self._draw_entity(player, (0.2,0.65,0.95))
+            smooth = dict(player)
+            smooth["position"] = self._interpolated_position(f"player:{player_id}", player.get("position", [0,0,0]))
+            self._draw_entity(smooth, (0.2,0.65,0.95))
         pygame.display.flip()
 
     def run(self):
