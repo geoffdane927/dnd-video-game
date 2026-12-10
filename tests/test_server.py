@@ -306,14 +306,15 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.session.world["players"][player_id]["health"],91)
 
     async def test_block_reduces_damage_received_by_enemy(self):
+        await self.session.handle(self.dm, json.dumps({"type":"spawn","creature_id":"guard","position":[-1,0,0]}))
         await self.session.handle(self.dm, json.dumps({"type":"spawn","creature_id":"goblin","position":[0,0,0]}))
         player_id=self.session.clients[self.player]["id"]
-        await self.session.handle(self.dm, json.dumps({"type":"give_item","entity_id":1,"item_id":"iron_sword"}))
-        await self.session.handle(self.dm, json.dumps({"type":"equip_item","entity_id":1,"item_id":"iron_sword"}))
+        await self.session.handle(self.dm, json.dumps({"type":"give_item","entity_id":2,"item_id":"iron_sword"}))
+        await self.session.handle(self.dm, json.dumps({"type":"equip_item","entity_id":2,"item_id":"iron_sword"}))
         await self.session.handle(self.dm, json.dumps({"type":"set_player_entity","player_id":player_id,"entity_id":1}))
-        target=self.session.entity(1)
+        target=self.session.entity(2)
         target["blocking_until"]=server.time.monotonic()+2
-        await self.session.handle(self.player,json.dumps({"type":"player_attack","target_id":1,"item_id":"iron_sword"}))
+        await self.session.handle(self.player,json.dumps({"type":"player_attack","target_id":2,"item_id":"iron_sword"}))
         self.assertEqual(target["health"],21.6)
 
     async def test_enemy_equips_and_uses_inventory_weapon(self):
