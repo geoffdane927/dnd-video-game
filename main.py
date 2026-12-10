@@ -1,0 +1,413 @@
+from __future__ import annotations
+
+import json
+import math
+import os
+import sys
+from dataclasses import asdict
+from pathlib import Path
+
+import numpy as np
+import pygame
+from pygame.locals import DOUBLEBUF, OPENGL, QUIT, KEYDOWN, MOUSEBUTTONDOWN, MOUSEBUTTONUP, MOUSEMOTION
+from OpenGL.GL import *
+from OpenGL.GLU import gluPerspective, gluLookAt, gluSphere
+
+
+APP_TITLE = "Dungeon Master Studio"
+WIDTH, HEIGHT = 1440, 900
+PANEL_WIDTH = 260
+GRID_SIZE = 65
+GRID_SPACING = 2.0
+WORLD_DIR = Path("worlds")
+SAVE_FILE = WORLD_DIR / "campaign_world.json"
+
+
+class Entity:
+    def __init__(self, entity_id: int, kind: str, position: tuple[float, float, float]):
+        self.id = entity_id
+        self.kind = kind
+        self.position = list(position)
+        self.health = 100
+        self.ai = "defensive"
+        self.direct_control = False
+
+
+class World:
+    def __init__(self):
+        self.heights = np.zeros((GRID_SIZE, GRID_SIZE), dtype=np.float32)
+        self.entities: list[Entity] = []
+        self.next_id = 1
+
+    def spawn(self, kind: str, position: tuple[float, float, float]):
+        entity = Entity(self.next_id, kind, position)
+        self.next_id += 1
+        self.entities.append(entity)
+        return entity
+
+    def save(self, path: Path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "format_version": 1,
+            "terrain": {
+                "size": GRID_SIZE,
+                "spacing": GRID_SPACING,
+                "heights": self.heights.tolist(),
+            },
+            "entities": [
+                {
+                    "id": e.id, "kind": e.kind, "position": e.position,
+                    "health": e.health, "ai": e.ai,
+                    "direct_control": e.direct_control,
+                }
+                for e in self.entities
+            ],
+            "next_entity_id": self.next_id,
+        }
+        path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+
+    def load(self, path: Path):
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if payload.get("format_version") != 1:
+            raise ValueError("Unsupported world file version")
+        heights = np.asarray(payload["terrain"]["heights"], dtype=np.float32)
+        if heights.shape != (GRID_SIZE, GRID_SIZE):
+            raise ValueError("World terrain dimensions do not match this editor version")
+        self.heights = heights
+        self.entities.clear()
+        for item in payload.get("entities", []):
+            e = Entity(int(item["id"]), str(item["kind"]), tuple(item["position"]))
+            e.health = int(item.get("health", 100))
+            e.ai = str(item.get("ai", "defensive"))
+            e.direct_control = bool(item.get("direct_control", False))
+            self.entities.append(e)
+        self.next_id = int(payload.get("next_entity_id", max([e.id for e in self.entities], default=0) + 1))
+
+
+class Camera:
+    def __init__(self):
+        self.position = np.array([0.0, 19.0, 28.0], dtype=np.float32)
+        self.yaw = 0.0
+        self.pitch = -0.48
+        self.speed = 18.0
+        self.sensitivity = 0.003
+
+    def forward(self):
+        cp = math.cos(self.pitch)
+        return np.array([-math.sin(self.yaw) * cp, math.sin(self.pitch), -math.cos(self.yaw) * cp], dtype=np.float32)
+
+    def right(self):
+        return np.array([math.cos(self.yaw), 0.0, -math.sin(self.yaw)], dtype=np.float32)
+
+    def update(self, keys, dt):
+        direction = np.zeros(3, dtype=np.float32)
+        f = self.forward()
+        flat_f = np.array([f[0], 0.0, f[2]], dtype=np.float32)
+        if np.linalg.norm(flat_f) > 0:
+            flat_f /= np.linalg.norm(flat_f)
+        r = self.right()
+        if keys[pygame.K_w]: direction += flat_f
+        if keys[pygame.K_s]: direction -= flat_f
+        if keys[pygame.K_d]: direction += r
+        if keys[pygame.K_a]: direction -= r
+        if keys[pygame.K_e]: direction[1] += 1
+        if keys[pygame.K_q]: direction[1] -= 1
+        n = np.linalg.norm(direction)
+        if n > 0:
+            self.position += direction / n * self.speed * dt
+
+    def apply(self):
+        target = self.position + self.forward()
+        gluLookAt(
+            float(self.position[0]), float(self.position[1]), float(self.position[2]),
+            float(target[0]), float(target[1]), float(target[2]),
+            0.0, 1.0, 0.0,
+        )
+
+
+class Studio:
+    def __init__(self):
+        pygame.init()
+        pygame.display.set_caption(APP_TITLE)
+        self.screen = pygame.display.set_mode((WIDTH, HEIGHT), DOUBLEBUF | OPENGL)
+        self.clock = pygame.time.Clock()
+        self.font = pygame.font.SysFont("segoeui", 18)
+        self.small_font = pygame.font.SysFont("segoeui", 14)
+        self.world = World()
+        self.camera = Camera()
+        self.tool = "raise"
+        self.brush_radius = 5.0
+        self.brush_strength = 1.5
+        self.mouse_look = False
+        self.status = "Ready — sculpt the landscape or spawn an entity."
+        self.running = True
+        self.ui_surface = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        self._setup_gl()
+        self._rebuild_terrain()
+
+    def _setup_gl(self):
+        glViewport(0, 0, WIDTH, HEIGHT)
+        glMatrixMode(GL_PROJECTION)
+        glLoadIdentity()
+        gluPerspective(68.0, WIDTH / HEIGHT, 0.1, 1800.0)
+        glMatrixMode(GL_MODELVIEW)
+        glEnable(GL_DEPTH_TEST)
+        glEnable(GL_CULL_FACE)
+        glCullFace(GL_BACK)
+        glEnable(GL_BLEND)
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+        glEnable(GL_FOG)
+        glFogi(GL_FOG_MODE, GL_EXP2)
+        glFogfv(GL_FOG_COLOR, [0.055, 0.075, 0.085, 1.0])
+        glFogf(GL_FOG_DENSITY, 0.0035)
+        glHint(GL_PERSPECTIVE_CORRECTION_HINT, GL_NICEST)
+        glEnable(GL_LIGHTING)
+        glEnable(GL_LIGHT0)
+        glLightfv(GL_LIGHT0, GL_POSITION, [0.35, 1.0, 0.25, 0.0])
+        glLightfv(GL_LIGHT0, GL_DIFFUSE, [0.95, 0.92, 0.82, 1.0])
+        glLightfv(GL_LIGHT0, GL_AMBIENT, [0.34, 0.38, 0.42, 1.0])
+        glClearColor(0.055, 0.075, 0.085, 1.0)
+
+    def _terrain_vertex(self, x: int, z: int):
+        half = (GRID_SIZE - 1) * GRID_SPACING * 0.5
+        return (x * GRID_SPACING - half, float(self.world.heights[z, x]), z * GRID_SPACING - half)
+
+    def _rebuild_terrain(self):
+        # Heightmap mesh is emitted each frame in this first prototype.
+        pass
+
+    def _draw_terrain(self):
+        glColor3f(0.36, 0.43, 0.29)
+        glBegin(GL_TRIANGLES)
+        for z in range(GRID_SIZE - 1):
+            for x in range(GRID_SIZE - 1):
+                p00 = self._terrain_vertex(x, z)
+                p10 = self._terrain_vertex(x + 1, z)
+                p01 = self._terrain_vertex(x, z + 1)
+                p11 = self._terrain_vertex(x + 1, z + 1)
+                for tri in ((p00, p01, p10), (p10, p01, p11)):
+                    a, b, c = [np.asarray(v, dtype=np.float32) for v in tri]
+                    n = np.cross(b - a, c - a)
+                    length = np.linalg.norm(n)
+                    if length > 0:
+                        n /= length
+                    if n[1] < 0: n = -n
+                    glNormal3f(float(n[0]), float(n[1]), float(n[2]))
+                    for p in tri: glVertex3f(*p)
+        glEnd()
+
+        # Subtle wire grid makes the editable surface legible.
+        glDisable(GL_LIGHTING)
+        glColor4f(0.12, 0.18, 0.13, 0.22)
+        glBegin(GL_LINES)
+        half = (GRID_SIZE - 1) * GRID_SPACING * 0.5
+        for i in range(GRID_SIZE):
+            x = i * GRID_SPACING - half
+            glVertex3f(x, 0.025, -half); glVertex3f(x, 0.025, half)
+            z = i * GRID_SPACING - half
+            glVertex3f(-half, 0.025, z); glVertex3f(half, 0.025, z)
+        glEnd()
+        glEnable(GL_LIGHTING)
+
+    def _draw_entities(self):
+        for entity in self.world.entities:
+            glPushMatrix()
+            glTranslatef(*entity.position)
+            color = (0.35, 0.72, 0.30) if entity.kind == "Goblin" else (0.35, 0.48, 0.78)
+            if entity.kind == "Training Dummy": color = (0.62, 0.42, 0.22)
+            glColor3f(*color)
+            quad = gluNewQuadric()
+            gluSphere(quad, 0.72 if entity.kind != "Training Dummy" else 0.55, 16, 12)
+            glPopMatrix()
+
+    def _draw_ui(self):
+        s = self.ui_surface
+        s.fill((0, 0, 0, 0))
+        pygame.draw.rect(s, (19, 25, 32, 238), (14, 14, 440, 54), border_radius=8)
+        self._text(s, "DUNGEON MASTER STUDIO", 30, 27, self.font, (238, 242, 248))
+        self._text(s, "PYTHON / CUSTOM OPENGL", 270, 32, self.small_font, (137, 165, 188))
+
+        pygame.draw.rect(s, (20, 27, 35, 238), (14, 82, PANEL_WIDTH, 550), border_radius=8)
+        self._text(s, "WORLD TOOLS", 30, 98, self.font, (225, 232, 240))
+        labels = [("1", "Raise terrain", "raise"), ("2", "Lower terrain", "lower"),
+                  ("3", "Smooth terrain", "smooth"), ("4", "Flatten terrain", "flatten")]
+        for i, (key, label, mode) in enumerate(labels):
+            rect = pygame.Rect(28, 138 + i * 46, 228, 38)
+            active = self.tool == mode
+            pygame.draw.rect(s, (66, 100, 78) if active else (42, 52, 63), rect, border_radius=5)
+            self._text(s, f"{key}   {label}", rect.x + 12, rect.y + 8, self.small_font, (245, 247, 250))
+        self._text(s, f"Brush radius: {self.brush_radius:.1f}  ([ / ])", 30, 342, self.small_font, (205, 215, 225))
+        self._text(s, f"Brush strength: {self.brush_strength:.1f}  (- / +)", 30, 370, self.small_font, (205, 215, 225))
+        self._text(s, "ENTITIES", 30, 420, self.font, (225, 232, 240))
+        for i, label in enumerate(("Spawn Goblin", "Spawn Guard", "Spawn Training Dummy")):
+            rect = pygame.Rect(28, 458 + i * 43, 228, 35)
+            pygame.draw.rect(s, (48, 59, 72), rect, border_radius=5)
+            self._text(s, label, rect.x + 12, rect.y + 7, self.small_font, (245, 247, 250))
+        self._text(s, f"Entities: {len(self.world.entities)}", 30, 602, self.small_font, (165, 187, 202))
+
+        pygame.draw.rect(s, (18, 24, 31, 225), (14, HEIGHT - 52, WIDTH - 28, 38), border_radius=6)
+        self._text(s, self.status, 28, HEIGHT - 43, self.small_font, (224, 231, 238))
+        self._text(s, "WASD move  Q/E altitude  RMB look  Wheel speed  F5 save  F9 load",
+                   480, 29, self.small_font, (225, 231, 240))
+
+        # Upload the 2D editor UI as an OpenGL texture over the 3D viewport.
+        data = pygame.image.tostring(s, "RGBA", True)
+        glDisable(GL_DEPTH_TEST)
+        glDisable(GL_LIGHTING)
+        glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity()
+        glOrtho(0, WIDTH, HEIGHT, 0, -1, 1)
+        glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity()
+        texture = glGenTextures(1)
+        glBindTexture(GL_TEXTURE_2D, texture)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glEnable(GL_TEXTURE_2D)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, WIDTH, HEIGHT, 0, GL_RGBA, GL_UNSIGNED_BYTE, data)
+        glColor4f(1, 1, 1, 1)
+        glBegin(GL_QUADS)
+        glTexCoord2f(0, 1); glVertex2f(0, 0)
+        glTexCoord2f(1, 1); glVertex2f(WIDTH, 0)
+        glTexCoord2f(1, 0); glVertex2f(WIDTH, HEIGHT)
+        glTexCoord2f(0, 0); glVertex2f(0, HEIGHT)
+        glEnd()
+        glDisable(GL_TEXTURE_2D)
+        glDeleteTextures([texture])
+        glPopMatrix()
+        glMatrixMode(GL_PROJECTION); glPopMatrix()
+        glMatrixMode(GL_MODELVIEW)
+        glEnable(GL_DEPTH_TEST)
+        glEnable(GL_LIGHTING)
+
+    @staticmethod
+    def _text(surface, text, x, y, font, color):
+        surface.blit(font.render(text, True, color), (x, y))
+
+    def _ray_ground(self, mx: int, my: int):
+        # Camera ray intersected with the editor's y=0 reference plane.
+        nx = (2.0 * mx / WIDTH - 1.0) * math.tan(math.radians(68.0) / 2.0) * WIDTH / HEIGHT
+        ny = (1.0 - 2.0 * my / HEIGHT) * math.tan(math.radians(68.0) / 2.0)
+        forward = self.camera.forward()
+        right = self.camera.right()
+        up = np.cross(right, forward)
+        direction = forward + nx * right + ny * up
+        direction /= np.linalg.norm(direction)
+        if abs(direction[1]) < 1e-5: return None
+        t = -self.camera.position[1] / direction[1]
+        if t <= 0: return None
+        point = self.camera.position + direction * t
+        half = (GRID_SIZE - 1) * GRID_SPACING * 0.5
+        if abs(point[0]) > half or abs(point[2]) > half: return None
+        return point
+
+    def _sculpt(self, mx: int, my: int):
+        hit = self._ray_ground(mx, my)
+        if hit is None: return
+        half = (GRID_SIZE - 1) * GRID_SPACING * 0.5
+        cx = int(round((hit[0] + half) / GRID_SPACING))
+        cz = int(round((hit[2] + half) / GRID_SPACING))
+        radius = max(1.0, self.brush_radius / GRID_SPACING)
+        old_center = float(self.world.heights[cz, cx])
+        for z in range(max(0, cz - int(radius)), min(GRID_SIZE, cz + int(radius) + 1)):
+            for x in range(max(0, cx - int(radius)), min(GRID_SIZE, cx + int(radius) + 1)):
+                d = math.hypot(x - cx, z - cz)
+                if d > radius: continue
+                falloff = 1.0 - d / radius
+                if self.tool == "raise":
+                    self.world.heights[z, x] += self.brush_strength * 0.13 * falloff
+                elif self.tool == "lower":
+                    self.world.heights[z, x] -= self.brush_strength * 0.13 * falloff
+                elif self.tool == "flatten":
+                    self.world.heights[z, x] += (old_center - self.world.heights[z, x]) * falloff * 0.25
+                elif self.tool == "smooth":
+                    patch = self.world.heights[max(0, z-1):min(GRID_SIZE, z+2),
+                                                max(0, x-1):min(GRID_SIZE, x+2)]
+                    self.world.heights[z, x] += (float(patch.mean()) - self.world.heights[z, x]) * falloff * 0.25
+
+    def _spawn(self, kind: str):
+        p = self.camera.position + self.camera.forward() * 14.0
+        self.world.spawn(kind, (float(p[0]), 1.0, float(p[2])))
+        self.status = f"Spawned {kind} placeholder. AI is a planned milestone."
+
+    def _handle_click(self, pos):
+        x, y = pos
+        if x < 14 + PANEL_WIDTH and x > 14 and y > 130:
+            if y < 322:
+                index = (y - 138) // 46
+                modes = ["raise", "lower", "smooth", "flatten"]
+                if 0 <= index < 4:
+                    self.tool = modes[index]
+                    self.status = f"Selected {self.tool} brush."
+                    return
+            if 458 <= y < 493: self._spawn("Goblin"); return
+            if 501 <= y < 536: self._spawn("Guard"); return
+            if 544 <= y < 579: self._spawn("Training Dummy"); return
+            return
+        if x > PANEL_WIDTH + 20:
+            self._sculpt(x, y)
+
+    def run(self):
+        pygame.event.set_grab(False)
+        while self.running:
+            dt = min(self.clock.tick(60) / 1000.0, 0.05)
+            for event in pygame.event.get():
+                if event.type == QUIT: self.running = False
+                elif event.type == KEYDOWN:
+                    if event.key == pygame.K_ESCAPE:
+                        if self.mouse_look:
+                            self.mouse_look = False
+                            pygame.event.set_grab(False)
+                            pygame.mouse.set_visible(True)
+                        else:
+                            self.running = False
+                    elif event.key == pygame.K_1: self.tool = "raise"
+                    elif event.key == pygame.K_2: self.tool = "lower"
+                    elif event.key == pygame.K_3: self.tool = "smooth"
+                    elif event.key == pygame.K_4: self.tool = "flatten"
+                    elif event.key == pygame.K_LEFTBRACKET: self.brush_radius = max(1.0, self.brush_radius - 1.0)
+                    elif event.key == pygame.K_RIGHTBRACKET: self.brush_radius = min(24.0, self.brush_radius + 1.0)
+                    elif event.key in (pygame.K_PLUS, pygame.K_EQUALS, pygame.K_KP_PLUS):
+                        self.brush_strength = min(8.0, self.brush_strength + 0.1)
+                    elif event.key in (pygame.K_MINUS, pygame.K_KP_MINUS):
+                        self.brush_strength = max(0.1, self.brush_strength - 0.1)
+                    elif event.key == pygame.K_F5:
+                        self.world.save(SAVE_FILE); self.status = f"Saved {SAVE_FILE}"
+                    elif event.key == pygame.K_F9:
+                        try:
+                            self.world.load(SAVE_FILE); self.status = f"Loaded {SAVE_FILE}"
+                        except Exception as exc:
+                            self.status = f"Load failed: {exc}"
+                elif event.type == MOUSEBUTTONDOWN:
+                    if event.button == 3:
+                        self.mouse_look = True
+                        pygame.event.set_grab(True)
+                        pygame.mouse.set_visible(False)
+                    elif event.button == 1 and not self.mouse_look:
+                        self._handle_click(event.pos)
+                    elif event.button == 4: self.camera.speed *= 1.2
+                    elif event.button == 5: self.camera.speed = max(2.0, self.camera.speed / 1.2)
+                elif event.type == MOUSEBUTTONUP and event.button == 3:
+                    self.mouse_look = False
+                    pygame.event.set_grab(False)
+                    pygame.mouse.set_visible(True)
+                elif event.type == MOUSEMOTION and self.mouse_look:
+                    self.camera.yaw -= event.rel[0] * self.camera.sensitivity
+                    self.camera.pitch = max(-1.45, min(0.2, self.camera.pitch - event.rel[1] * self.camera.sensitivity))
+
+            self.camera.update(pygame.key.get_pressed(), dt)
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
+            glMatrixMode(GL_MODELVIEW); glLoadIdentity()
+            self.camera.apply()
+            self._draw_terrain()
+            self._draw_entities()
+            self._draw_ui()
+            pygame.display.flip()
+        pygame.quit()
+
+
+if __name__ == "__main__":
+    try:
+        Studio().run()
+    except Exception as exc:
+        pygame.quit()
+        print(f"{APP_TITLE} failed to start: {exc}", file=sys.stderr)
+        raise
