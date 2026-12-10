@@ -37,6 +37,7 @@ Every message is a JSON object with a required string \`type\`. Server events us
 |---|---|---|
 | \`hello\` | \`role="player", name\` | Join as a player |
 | \`player_state\` | \`position:[x,y,z], rotation:[pitch,yaw,roll]\` | Send local avatar pose; send at 10–20 Hz, not every render frame |
+| \`player_respawn\` | none | Request respawn after server health reaches zero |
 | \`chat\` | \`text\` | Send chat; server broadcasts a chat event |
 | \`ping\` | \`time\` | Liveness/latency probe |
 | \`request_snapshot\` | none | Request complete authoritative state |
