@@ -245,6 +245,11 @@ class Session:
                 raise ValueError("Player movement exceeds the server speed limit")
             if vertical_distance > vertical_budget:
                 raise ValueError("Player vertical movement exceeds the server speed limit")
+            # The player root is defined as the feet/origin. Permit jumping and falling,
+            # but never accept a pose that places the avatar below sampled solid terrain.
+            ground_height = self.terrain_height(new_position[0], new_position[2])
+            if ground_height is not None and new_position[1] < ground_height - 0.15:
+                raise ValueError("Player pose is below the terrain surface")
             p["position"] = new_position
             p["rotation"] = new_rotation
             client["last_pose_time"] = now
@@ -267,12 +272,16 @@ class Session:
             if p["health"] > 0:
                 raise ValueError("You can only respawn after being knocked out")
             p["health"] = p["max_health"]
-            p["position"] = [0.0, 0.0, 0.0]
+            spawn_position = [0.0, 0.0, 0.0]
+            spawn_ground = self.terrain_height(spawn_position[0], spawn_position[2])
+            if spawn_ground is not None:
+                spawn_position[1] = spawn_ground
+            p["position"] = list(spawn_position)
             if p.get("entity_id") is not None:
                 avatar = self.entity(p["entity_id"])
                 avatar["health"] = avatar["max_health"]
                 avatar["alive"] = True
-                avatar["position"] = [0.0, 0.0, 0.0]
+                avatar["position"] = list(spawn_position)
                 await self.emit("entity_healed", {"entity_id": avatar["id"],
                                                   "amount": avatar["max_health"],
                                                   "health": avatar["health"]})
