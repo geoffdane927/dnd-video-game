@@ -153,6 +153,10 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         }))
         self.assertEqual(self.session.world["entities"]["2"]["health"], 14)
 
+    async def test_player_cannot_respawn_while_alive(self):
+        with self.assertRaisesRegex(ValueError, "only respawn after being knocked out"):
+            await self.session.handle(self.player, json.dumps({"type": "player_respawn"}))
+
     async def test_player_respawn_restores_health_and_character(self):
         await self.session.handle(self.dm, json.dumps({
             "type": "spawn", "creature_id": "guard", "position": [3, 0, 4]
