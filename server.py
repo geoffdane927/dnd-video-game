@@ -197,23 +197,39 @@ class Session:
                         or not math.isfinite(max_health) or max_health < 0
                         or health < 0 or health > max_health):
                     continue
+                if str(entity_id) in clean_entities:
+                    continue
+                raw_inventory = raw_entity.get("inventory", [])
+                inventory = ([str(item)[:48] for item in raw_inventory
+                              if isinstance(item, (str, int)) and str(item)]
+                             if isinstance(raw_inventory, list) else [])
+                ai_mode = str(raw_entity.get("ai_mode", "idle"))
+                if ai_mode not in {"idle", "wander", "friendly", "hostile", "follow", "hold"}:
+                    ai_mode = "idle"
+                team = str(raw_entity.get("team", "neutral"))
+                if team not in {"friendly", "hostile", "neutral"}:
+                    team = "neutral"
                 entity = dict(raw_entity)
                 entity.update({
                     "id": entity_id, "definition_id": definition_id,
                     "position": position, "rotation": rotation,
                     "health": health, "max_health": max_health,
                     "alive": bool(raw_entity.get("alive", health > 0)) and health > 0,
-                    "inventory": raw_entity.get("inventory", []) if isinstance(raw_entity.get("inventory", []), list) else [],
-                    "ai_mode": str(raw_entity.get("ai_mode", "idle")),
-                    "team": str(raw_entity.get("team", "neutral")),
-                    "name": str(raw_entity.get("name", raw_entity.get("definition_id", "Entity"))),
+                    "inventory": inventory,
+                    "ai_mode": ai_mode,
+                    "team": team,
+                    "name": str(raw_entity.get("name", raw_entity.get("definition_id", "Entity")))[:64],
                     "home_position": home_position,
+                    "possessed_by": None,
                 })
-                entity.setdefault("possessed_by", None)
                 clean_entities[str(entity_id)] = entity
             self.world["entities"] = clean_entities
+            try:
+                saved_next_id = int(saved.get("next_entity_id", 1))
+            except (TypeError, ValueError, OverflowError):
+                saved_next_id = 1
             self.world["next_entity_id"] = max(
-                int(saved.get("next_entity_id", 1)),
+                1, saved_next_id,
                 max((int(k) for k in self.world["entities"]), default=0) + 1,
             )
             saved_definitions = saved.get("definitions", {})
@@ -222,7 +238,10 @@ class Session:
             for category in ("creatures", "items", "spells"):
                 if isinstance(saved_definitions.get(category), dict):
                     self.world["definitions"][category].update(saved_definitions[category])
-            self.world["revision"] = int(saved.get("revision", 0))
+            try:
+                self.world["revision"] = max(0, int(saved.get("revision", 0)))
+            except (TypeError, ValueError, OverflowError):
+                self.world["revision"] = 0
         except (ValueError, TypeError, KeyError, OSError) as exc:
             print(f"World load warning: {exc}")
 
