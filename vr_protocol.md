@@ -40,6 +40,10 @@ Every message is a JSON object with a required string \`type\`. Server events us
 | \`chat\` | \`text\` | Send chat; server broadcasts a chat event |
 | \`ping\` | \`time\` | Liveness/latency probe |
 | \`request_snapshot\` | none | Request complete authoritative state |
+| \`request_chunks\` | \`chunks:[[chunk_x,chunk_z],...]\` | Request up to 64 terrain chunks; receive a \`terrain_chunks\` response |
+| \`player_attack\` | \`target_id, item_id\` | Attack an in-range entity with an owned weapon |
+| \`use_item\` | \`item_id\` | Consume an owned healing item |
+| \`cast_spell\` | \`caster_id, spell_id, target_id?\` | Cast a spell as the assigned character; server validates range and cooldown |
 
 When the DM assigns a character entity to a player using `set_player_entity`, that player’s `player_state` transform also updates the assigned entity and broadcasts its `entity_state`. Players can only move their assigned entity. They can send `player_attack` with a target and owned weapon ID, `use_item` for a healing consumable, or `cast_spell` using their assigned entity as caster. The server checks inventory ownership, range, cooldowns, and damage/healing; area spells affect entities within their configured radius. Player records include server-owned `health` and `max_health`. Hostile NPCs can attack nearby players; the server broadcasts `player_damaged` with remaining health and a `knocked_out` flag. A knocked-out player may send `player_respawn` to restore health at the default spawn point. Player pose is currently a replicated transform only. The VR client should keep headset/controller tracking local and send the avatar root transform plus any future skeletal pose extension separately. Do not send raw camera images or high-rate tracking data through this gameplay channel.
 
@@ -56,7 +60,9 @@ All commands below require a DM connection:
 | \`set_ai\` | \`entity_id, mode, target_id?\` | Sets AI: idle, wander, friendly, hostile, follow, hold |
 | \`move_entity\` | \`entity_id, position, rotation?\` | Teleports/sets transform |
 | \`damage\` | \`entity_id, amount\` | Applies authoritative damage |
-| \`terrain_patch\` | \`x,z,heights[][]\` | Replaces a rectangular heightmap region (max 128x128) |
+| \`terrain_patch\` | \`x,z,heights[][]\` | Replaces a rectangular region in the legacy center chunk (max 128x128) |
+| \`terrain_chunk_create\` | \`chunk_x,chunk_z,heights?\` | Creates a 65x65 vertex terrain chunk |
+| \`terrain_chunk_patch\` | \`chunk_x,chunk_z,x,z,heights[][]\` | Updates a rectangular terrain chunk region |
 | \`define_creature\` | \`definition_id, definition\` | Adds/updates creature template |
 | \`define_item\` | \`definition_id, definition\` | Adds/updates item template |
 | \`define_spell\` | \`definition_id, definition\` | Adds/updates spell template |
@@ -94,11 +100,11 @@ Example custom spell:
 - \`player_joined\`, \`client_left\`, \`player_updated\`, \`player_state\`
 - \`chat\`
 - \`entity_spawned\`, \`entity_despawned\`, \`entity_moved\`, \`entity_state\`, \`entity_updated\`
-- \`entity_damaged\`, \`entity_healed\`
+- \`entity_damaged\`, \`entity_healed\`, \`player_damaged\`, \`player_respawned\`, \`player_attack\`
 - \`possession_changed\`
 - \`inventory_changed\`
 - \`spell_cast\`
-- \`terrain_changed\`
+- \`terrain_changed\`, \`terrain_chunk_created\`, \`terrain_chunk_changed\`
 - \`definition_updated\`
 
 Treat all event payloads as data, not executable code. Render an entity using its \`definition_id\` and your own local asset mapping. If an unknown definition arrives, render a fallback placeholder. Entity IDs are stable within a saved campaign; player/client IDs are session IDs.
@@ -107,7 +113,7 @@ Treat all event payloads as data, not executable code. Render an entity using it
 
 The snapshot contains:
 - \`world_id\`, \`revision\`
-- \`terrain.size\`, \`terrain.spacing\`, \`terrain.heights\` (row-major array; \`heights[z][x]\`)
+- \`terrain.size\`, \`terrain.spacing\`, \`terrain.heights\` (legacy center chunk; row-major array) and \`terrain.chunks\` (chunk map keyed by \`"chunk_x,chunk_z"\`)
 - \`entities\` keyed by stringified entity ID
 - \`players\` keyed by session client ID
 - \`definitions.creatures/items/spells\`
