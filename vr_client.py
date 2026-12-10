@@ -232,6 +232,15 @@ class PlayerConnection:
         if self.thread.is_alive():
             self.thread.join(timeout=2.0)
 
+    def _discard_pending_messages(self):
+        if self.outgoing is None:
+            return
+        while True:
+            try:
+                self.outgoing.get_nowait()
+            except asyncio.QueueEmpty:
+                break
+
     def _thread_main(self):
         try:
             asyncio.run(self._run())
@@ -248,6 +257,7 @@ class PlayerConnection:
                 async with websockets.connect(self.url, open_timeout=8, close_timeout=2,
                                               ping_interval=20, ping_timeout=20,
                                               max_size=8 * 1024 * 1024) as ws:
+                    self._discard_pending_messages()
                     self.websocket = ws
                     await ws.send(json.dumps({"type": "hello", "role": "player", "name": self.name}))
                     raw = await asyncio.wait_for(ws.recv(), timeout=10)
