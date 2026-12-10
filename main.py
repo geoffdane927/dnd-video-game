@@ -137,6 +137,9 @@ class Studio:
         self.world = World()
         self.selected_entity_id = None
         self.terrain_chunks = {}
+        self.available_chunks = {"0,0"}
+        self.requested_chunks = set()
+        self.last_chunk_center = None
         self.server_players = {}
         self.player_assign_index = 0
         self.net = NetworkClient.from_environment()
@@ -567,6 +570,27 @@ class Studio:
                                "chunk_z": chunk_z, "x": 0, "z": 0,
                                "heights": chunk["heights"]})
 
+    def _request_nearby_chunks(self):
+        if not self.net or not self.net.connected.is_set():
+            return
+        half = (GRID_SIZE - 1) * GRID_SPACING * 0.5
+        width = (GRID_SIZE - 1) * GRID_SPACING
+        center = (math.floor((float(self.camera.position[0]) + half) / width),
+                  math.floor((float(self.camera.position[2]) + half) / width))
+        if center == self.last_chunk_center:
+            return
+        self.last_chunk_center = center
+        wanted = []
+        for dx in range(-2, 3):
+            for dz in range(-2, 3):
+                key = f"{center[0] + dx},{center[1] + dz}"
+                if (key in self.available_chunks and key != "0,0"
+                        and key not in self.terrain_chunks and key not in self.requested_chunks):
+                    wanted.append([center[0] + dx, center[1] + dz])
+                    self.requested_chunks.add(key)
+        if wanted:
+            self.net.send({"type": "request_chunks", "chunks": wanted})
+
     def _apply_server_entity(self, item):
         entity_id = int(item["id"])
         existing = next((e for e in self.world.entities if e.id == entity_id), None)
@@ -592,6 +616,10 @@ class Studio:
         self.server_definitions = world.get("definitions", {})
         self.server_players = world.get("players", {})
         self.terrain_chunks = {key: chunk for key, chunk in terrain.get("chunks", {}).items() if key != "0,0"}
+        self.available_chunks = set(terrain.get("available_chunks", list(terrain.get("chunks", {}).keys())))
+        self.requested_chunks.clear()
+        self.last_chunk_center = None
+        self._request_nearby_chunks()
         self.world.entities.clear()
         for item in world.get("entities", {}).values():
             self._apply_server_entity(item)
@@ -614,6 +642,7 @@ class Studio:
                 self.status = "Server error: " + message.get("message", "unknown error")
             elif kind == "terrain_chunks":
                 self.terrain_chunks.update({key: value for key, value in message.get("chunks", {}).items() if key != "0,0"})
+                self.requested_chunks.difference_update(message.get("chunks", {}).keys())
                 self.status = f"Loaded {len(message.get('chunks', {}))} terrain chunks."
             elif kind == "event":
                 event = message.get("event")
@@ -635,6 +664,7 @@ class Studio:
                     self.world.heights[z:z + patch.shape[0], x:x + patch.shape[1]] = patch
                 elif event == "terrain_chunk_created":
                     self.terrain_chunks[data["key"]] = data["chunk"]
+                    self.available_chunks.add(data["key"])
                 elif event == "terrain_chunk_changed":
                     key = data["key"]
                     chunk = self.terrain_chunks.get(key)
@@ -833,6 +863,7 @@ class Studio:
 
             self._poll_network()
             self.camera.update(pygame.key.get_pressed(), dt)
+            self._request_nearby_chunks()
             glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
             glMatrixMode(GL_MODELVIEW); glLoadIdentity()
             self.camera.apply()
