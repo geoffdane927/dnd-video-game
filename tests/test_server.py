@@ -600,6 +600,26 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(enemy["position"], before)
         self.assertTrue(self.session.dirty)
 
+    async def test_archer_strafing_marks_campaign_dirty_for_autosave(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
+        }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "give_item", "entity_id": 1, "item_id": "shortbow"
+        }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "equip_item", "entity_id": 1, "item_id": "shortbow"
+        }))
+        player_id = self.session.clients[self.player]["id"]
+        self.session.world["players"][player_id]["position"] = [8.0, 0.0, 0.0]
+        self.session.last_attack[f"npc:1:{player_id}:shortbow"] = server.time.monotonic()
+        enemy = self.session.world["entities"]["1"]
+        before = list(enemy["position"])
+        self.session.dirty = False
+        await self.session.ai_tick()
+        self.assertNotEqual(enemy["position"], before)
+        self.assertTrue(self.session.dirty)
+
     async def test_npc_threat_decays_over_time(self):
         await self.session.handle(self.dm, json.dumps({
             "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
