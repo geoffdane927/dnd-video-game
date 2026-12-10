@@ -72,6 +72,11 @@ async def main() -> None:
                         msg = {"type": "define_spell", "definition_id": a[0],
                                "definition": {"name": a[1], "type": a[2], "damage": float(a[3]),
                                               "heal": float(a[4]), "range": float(a[5]), "cooldown": float(a[6])}}
+                    elif cmd == "chunk-create" and len(a) == 2:
+                        msg = {"type": "terrain_chunk_create", "chunk_x": int(a[0]), "chunk_z": int(a[1])}
+                    elif cmd == "chunk-height" and len(a) == 5:
+                        msg = {"type": "terrain_chunk_patch", "chunk_x": int(a[0]), "chunk_z": int(a[1]),
+                               "x": int(a[2]), "z": int(a[3]), "heights": [[float(a[4])]]}
                     elif cmd == "assign" and len(a) == 2:
                         msg = {"type": "set_player_entity", "player_id": a[0],
                                "entity_id": None if a[1].lower() == "none" else int(a[1])}
