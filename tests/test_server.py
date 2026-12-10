@@ -104,10 +104,10 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         }))
         self.session.clients[self.player]["last_pose_time"] = server.time.monotonic() - 1.0
         await self.session.handle(self.player, json.dumps({
-            "type": "player_state", "position": [5, 0, 7], "rotation": [0, 1.5, 0]
+            "type": "player_state", "position": [4, 0, 5], "rotation": [0, 1.5, 0]
         }))
         entity = self.session.world["entities"]["1"]
-        self.assertEqual(entity["position"], [5.0, 0.0, 7.0])
+        self.assertEqual(entity["position"], [4.0, 0.0, 5.0])
         self.assertEqual(entity["rotation"], [0.0, 1.5, 0.0])
 
     async def test_player_attack_uses_server_inventory_and_range(self):
@@ -162,6 +162,19 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
                 "type": "player_state", "position": [100, 0, 0], "rotation": [0, 0, 0]
             }))
         self.assertEqual(self.session.world["players"][player_id]["position"], [0.0, 0.0, 0.0])
+
+    async def test_movement_budget_cannot_be_reused_by_packet_spam(self):
+        player_id = self.session.clients[self.player]["id"]
+        client = self.session.clients[self.player]
+        client["last_pose_time"] = server.time.monotonic() - 1.0
+        await self.session.handle(self.player, json.dumps({
+            "type": "player_state", "position": [8, 0, 0], "rotation": [0, 0, 0]
+        }))
+        with self.assertRaisesRegex(ValueError, "speed limit"):
+            await self.session.handle(self.player, json.dumps({
+                "type": "player_state", "position": [8.1, 0, 0], "rotation": [0, 0, 0]
+            }))
+        self.assertEqual(self.session.world["players"][player_id]["position"], [8.0, 0.0, 0.0])
 
     async def test_knocked_out_player_cannot_move(self):
         player_id = self.session.clients[self.player]["id"]
