@@ -136,6 +136,7 @@ class Studio:
         self.small_font = pygame.font.SysFont("segoeui", 14)
         self.world = World()
         self.selected_entity_id = None
+        self.terrain_chunks = {}
         self.server_players = {}
         self.player_assign_index = 0
         self.net = NetworkClient.from_environment()
@@ -220,6 +221,32 @@ class Studio:
             z = i * GRID_SPACING - half
             glVertex3f(-half, 0.025, z); glVertex3f(half, 0.025, z)
         glEnd()
+
+        # Draw all additional streamed chunks using the same 65x65 heightfield mesh.
+        for key, chunk in self.terrain_chunks.items():
+            heights = np.asarray(chunk.get("heights", []), dtype=np.float32)
+            if heights.shape != (GRID_SIZE, GRID_SIZE):
+                continue
+            cx, cz = map(int, key.split(","))
+            origin_x = -half + cx * (GRID_SIZE - 1) * GRID_SPACING
+            origin_z = -half + cz * (GRID_SIZE - 1) * GRID_SPACING
+            glColor3f(0.34, 0.41, 0.28)
+            glBegin(GL_TRIANGLES)
+            for z in range(GRID_SIZE - 1):
+                for x in range(GRID_SIZE - 1):
+                    p00 = (origin_x + x * GRID_SPACING, float(heights[z, x]), origin_z + z * GRID_SPACING)
+                    p10 = (origin_x + (x + 1) * GRID_SPACING, float(heights[z, x + 1]), origin_z + z * GRID_SPACING)
+                    p01 = (origin_x + x * GRID_SPACING, float(heights[z + 1, x]), origin_z + (z + 1) * GRID_SPACING)
+                    p11 = (origin_x + (x + 1) * GRID_SPACING, float(heights[z + 1, x + 1]), origin_z + (z + 1) * GRID_SPACING)
+                    for tri in ((p00, p01, p10), (p10, p01, p11)):
+                        a, b, c = [np.asarray(v, dtype=np.float32) for v in tri]
+                        normal = np.cross(b - a, c - a)
+                        length = np.linalg.norm(normal)
+                        if length > 0: normal /= length
+                        if normal[1] < 0: normal = -normal
+                        glNormal3f(float(normal[0]), float(normal[1]), float(normal[2]))
+                        for vertex in tri: glVertex3f(*vertex)
+            glEnd()
         glEnable(GL_LIGHTING)
 
     def _draw_entities(self):
@@ -338,7 +365,7 @@ class Studio:
         self._text(s, f"Selected: {self.selected_entity_id if self.selected_entity_id is not None else 'None'}  (Tab)", 30, 628, self.small_font, (205, 215, 225))
         self._text(s, "Delete despawn  F possess  R release  G cycle AI  P assign", 30, 650, self.small_font, (165, 187, 202))
         self._text(s, "Arrows move selected  PgUp/PgDn height", 30, 672, self.small_font, (165, 187, 202))
-        self._text(s, f"Players online: {len(self.server_players)}  (P assign)", 30, 694, self.small_font, (165, 187, 202))
+        self._text(s, f"Players: {len(self.server_players)} (P assign)  N create terrain chunk", 30, 694, self.small_font, (165, 187, 202))
 
         pygame.draw.rect(s, (18, 24, 31, 225), (14, HEIGHT - 52, WIDTH - 28, 38), border_radius=6)
         self._text(s, self.status, 28, HEIGHT - 43, self.small_font, (224, 231, 238))
@@ -515,6 +542,7 @@ class Studio:
             self.world.heights = heights
         self.server_definitions = world.get("definitions", {})
         self.server_players = world.get("players", {})
+        self.terrain_chunks = {key: chunk for key, chunk in terrain.get("chunks", {}).items() if key != "0,0"}
         self.world.entities.clear()
         for item in world.get("entities", {}).values():
             self._apply_server_entity(item)
@@ -535,6 +563,9 @@ class Studio:
                 self.status = "Network: " + message.get("message", "connection lost")
             elif kind == "error":
                 self.status = "Server error: " + message.get("message", "unknown error")
+            elif kind == "terrain_chunks":
+                self.terrain_chunks.update(message.get("chunks", {}))
+                self.status = f"Loaded {len(message.get('chunks', {}))} terrain chunks."
             elif kind == "event":
                 event = message.get("event")
                 data = message.get("data", {})
@@ -553,6 +584,17 @@ class Studio:
                     patch = np.asarray(data["heights"], dtype=np.float32)
                     z, x = int(data["z"]), int(data["x"])
                     self.world.heights[z:z + patch.shape[0], x:x + patch.shape[1]] = patch
+                elif event == "terrain_chunk_created":
+                    self.terrain_chunks[data["key"]] = data["chunk"]
+                elif event == "terrain_chunk_changed":
+                    key = data["key"]
+                    chunk = self.terrain_chunks.get(key)
+                    if chunk:
+                        patch = np.asarray(data["heights"], dtype=np.float32)
+                        z, x = int(data["z"]), int(data["x"])
+                        values = np.asarray(chunk["heights"], dtype=np.float32)
+                        values[z:z + patch.shape[0], x:x + patch.shape[1]] = patch
+                        chunk["heights"] = values.tolist()
                 elif event == "possession_changed":
                     entity = next((e for e in self.world.entities if e.id == int(data["entity_id"])), None)
                     if entity:
@@ -653,6 +695,18 @@ class Studio:
                         elif entity:
                             self.world.entities.remove(entity)
                         self.selected_entity_id = None
+                    elif event.key == pygame.K_n:
+                        if self.net and self.net.connected.is_set():
+                            base = math.floor((float(self.camera.position[0]) + 64.0) / 128.0), math.floor((float(self.camera.position[2]) + 64.0) / 128.0)
+                            candidates = [(base[0] + 1, base[1]), (base[0], base[1] + 1),
+                                          (base[0] - 1, base[1]), (base[0], base[1] - 1)]
+                            target = next((c for c in candidates if f"{c[0]},{c[1]}" not in self.terrain_chunks
+                                           and c != (0, 0)), None)
+                            if target:
+                                self.net.send({"type": "terrain_chunk_create", "chunk_x": target[0], "chunk_z": target[1]})
+                                self.status = f"Creating terrain chunk {target}..."
+                            else:
+                                self.status = "No adjacent chunk slot available."
                     elif event.key == pygame.K_p:
                         entity = self._selected_entity()
                         player_ids = list(self.server_players)
