@@ -66,6 +66,7 @@ class Session:
             "definitions": {"creatures": CREATURES, "items": ITEMS, "spells": SPELLS},
             "next_entity_id": 1,
         }
+        self.world["terrain"]["chunks"]["0,0"]["heights"] = self.world["terrain"]["heights"]
         self.clients: dict[WebSocketServerProtocol, dict[str, Any]] = {}
         self.lock = asyncio.Lock()
         self.last_spell: dict[str, float] = {}
