@@ -91,6 +91,17 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reloaded.world["entities"]["1"]["definition_id"], "wolf")
         self.assertIn("crystal_drake", reloaded.world["definitions"]["creatures"])
 
+    async def test_hostile_ai_attacks_player_in_range(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
+        }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "set_ai", "entity_id": 1, "mode": "hostile"
+        }))
+        await self.session.ai_tick()
+        player_id = self.session.clients[self.player]["id"]
+        self.assertLess(self.session.world["players"][player_id]["health"], 100)
+
     async def test_invalid_vector_is_rejected(self):
         with self.assertRaises(ValueError):
             server.vec3([0, float("nan"), 0])
