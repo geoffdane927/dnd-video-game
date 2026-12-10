@@ -113,7 +113,7 @@ The snapshot contains:
 - \`definitions.creatures/items/spells\`
 - \`next_entity_id\`
 
-World coordinates use metres as a convention. +Y is up; +X and +Z are horizontal. Entity rotation is Euler radians \`[pitch,yaw,roll]\`. The editor's current terrain is a heightmap, so caves/overhangs are not represented yet.
+World coordinates use metres as a convention. +Y is up; +X and +Z are horizontal. Entity rotation is Euler radians \`[pitch,yaw,roll]\`. The editor's current terrain is a heightmap, so caves/overhangs are not represented yet. Chunk size is 64 cells / 65 vertices with 2 world units between vertices. Chunk `0,0` spans world X/Z from -64 to +64; each increment in chunk X or Z moves the chunk origin by 128 units. Shared edge vertices should match between adjacent chunks to avoid cracks.
 
 ## Recommended VR client loop
 
@@ -131,5 +131,5 @@ World coordinates use metres as a convention. +Y is up; +X and +Z are horizontal
 - This first protocol release is suitable for a LAN prototype, not a public internet launch.
 - Use \`wss://\` with TLS, proper per-user authentication, rate limits, input validation, and server hosting/firewall configuration before internet exposure.
 - The current server implements server-side wander, friendly companion, hostile pursuit/melee, and follow movement at 10 Hz. It is intentionally not a sophisticated behavior-tree AI.
-- Current terrain replication is a heightmap patch. A future chunk protocol can add chunk IDs, LODs, material layers, and compressed binary payloads without changing the basic authoritative-server model.
+- Terrain now supports persistent 65x65 heightmap chunks, DM creation/patch messages, and client chunk requests. The current VR contract sends JSON height arrays; add LODs, material layers, and compressed binary payloads as performance work when the VR client is ready.
 - Skeletal animation, physics replication, collision queries, hit validation, voice chat, matchmaking, and account persistence are extension points, not implemented features in this initial network milestone.
