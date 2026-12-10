@@ -58,7 +58,9 @@ class Session:
         self.world: dict[str, Any] = {
             "world_id": "campaign",
             "revision": 0,
-            "terrain": {"size": 65, "spacing": 2.0, "heights": [[0.0] * 65 for _ in range(65)]},
+            "terrain": {"size": 65, "spacing": 2.0, "heights": [[0.0] * 65 for _ in range(65)],
+                        "chunks": {"0,0": {"chunk_x": 0, "chunk_z": 0, "size": 65, "spacing": 2.0,
+                                           "heights": [[0.0] * 65 for _ in range(65)]}}},
             "entities": {},
             "players": {},
             "definitions": {"creatures": CREATURES, "items": ITEMS, "spells": SPELLS},
@@ -85,6 +87,26 @@ class Session:
                     "spacing": float(terrain.get("spacing", 2.0)),
                     "heights": heights,
                 }
+            loaded_chunks = terrain.get("chunks", {})
+            if isinstance(loaded_chunks, dict):
+                clean_chunks = {}
+                for key, chunk in loaded_chunks.items():
+                    heights_chunk = chunk.get("heights") if isinstance(chunk, dict) else None
+                    if (isinstance(heights_chunk, list) and len(heights_chunk) == 65
+                            and all(isinstance(row, list) and len(row) == 65 for row in heights_chunk)):
+                        clean_chunks[str(key)] = {
+                            "chunk_x": int(chunk.get("chunk_x", 0)),
+                            "chunk_z": int(chunk.get("chunk_z", 0)),
+                            "size": 65, "spacing": float(chunk.get("spacing", terrain.get("spacing", 2.0))),
+                            "heights": heights_chunk,
+                        }
+                if clean_chunks:
+                    self.world["terrain"]["chunks"] = clean_chunks
+            self.world["terrain"]["chunks"]["0,0"] = {
+                "chunk_x": 0, "chunk_z": 0, "size": 65,
+                "spacing": self.world["terrain"]["spacing"],
+                "heights": self.world["terrain"]["heights"],
+            }
             self.world["entities"] = {str(e["id"]): e for e in saved.get("entities", [])}
             self.world["next_entity_id"] = max(
                 int(saved.get("next_entity_id", 1)),
@@ -269,6 +291,58 @@ class Session:
             if entity["health"] <= 0:
                 entity["alive"] = False
             await self.emit("entity_damaged", {"entity_id": entity["id"], "amount": amount, "health": entity["health"], "alive": entity["alive"]})
+        elif kind == "request_chunks":
+            requested = msg.get("chunks", [])
+            if not isinstance(requested, list) or len(requested) > 64:
+                raise ValueError("chunks must be an array containing at most 64 coordinates")
+            result = {}
+            for coordinate in requested:
+                if not isinstance(coordinate, (list, tuple)) or len(coordinate) != 2:
+                    raise ValueError("each chunk coordinate must be [chunk_x, chunk_z]")
+                key = f"{int(coordinate[0])},{int(coordinate[1])}"
+                if key in self.world["terrain"]["chunks"]:
+                    result[key] = self.world["terrain"]["chunks"][key]
+            await self.send(ws, {"type": "terrain_chunks", "chunks": result})
+        elif kind == "terrain_chunk_create":
+            chunk_x, chunk_z = int(msg.get("chunk_x", 0)), int(msg.get("chunk_z", 0))
+            key = f"{chunk_x},{chunk_z}"
+            if key in self.world["terrain"]["chunks"]:
+                raise ValueError("Terrain chunk already exists")
+            heights_chunk = msg.get("heights", [[0.0] * 65 for _ in range(65)])
+            if (not isinstance(heights_chunk, list) or len(heights_chunk) != 65
+                    or any(not isinstance(row, list) or len(row) != 65 for row in heights_chunk)):
+                raise ValueError("New terrain chunk must contain a 65x65 heightmap")
+            clean_heights = [[float(v) for v in row] for row in heights_chunk]
+            if not all(math.isfinite(v) and abs(v) <= 10000 for row in clean_heights for v in row):
+                raise ValueError("Chunk heights must be finite and within +/-10000")
+            chunk = {"chunk_x": chunk_x, "chunk_z": chunk_z, "size": 65,
+                     "spacing": float(self.world["terrain"]["spacing"]), "heights": clean_heights}
+            self.world["terrain"]["chunks"][key] = chunk
+            await self.emit("terrain_chunk_created", {"key": key, "chunk": chunk})
+        elif kind == "terrain_chunk_patch":
+            chunk_x, chunk_z = int(msg.get("chunk_x", 0)), int(msg.get("chunk_z", 0))
+            key = f"{chunk_x},{chunk_z}"
+            chunk = self.world["terrain"]["chunks"].get(key)
+            if chunk is None:
+                raise ValueError("Terrain chunk does not exist")
+            x, z = int(msg.get("x", -1)), int(msg.get("z", -1))
+            values = msg.get("heights")
+            if not isinstance(values, list) or not values or len(values) > 65:
+                raise ValueError("heights must be a non-empty patch no larger than 65 rows")
+            if any(not isinstance(row, list) or len(row) != len(values[0]) or len(row) > 65 for row in values):
+                raise ValueError("terrain patch must be rectangular and at most 65x65")
+            if x < 0 or z < 0 or z + len(values) > 65 or x + len(values[0]) > 65:
+                raise ValueError("terrain patch is outside chunk bounds")
+            clean = [[float(v) for v in row] for row in values]
+            if not all(math.isfinite(v) and abs(v) <= 10000 for row in clean for v in row):
+                raise ValueError("Terrain heights must be finite and within +/-10000")
+            for rz, row in enumerate(clean):
+                chunk["heights"][z + rz][x:x + len(row)] = row
+            if key == "0,0":
+                self.world["terrain"]["heights"] = chunk["heights"]
+            await self.emit("terrain_chunk_changed", {"key": key, "chunk_x": chunk_x,
+                                                       "chunk_z": chunk_z, "x": x, "z": z,
+                                                       "heights": clean})
         elif kind == "terrain_patch":
             terrain = self.world["terrain"]
             x, z = int(msg.get("x", -1)), int(msg.get("z", -1))
@@ -279,9 +353,13 @@ class Session:
                 raise ValueError("terrain patch must be rectangular and at most 128x128")
             if x < 0 or z < 0 or z + len(values) > terrain["size"] or x + len(values[0]) > terrain["size"]:
                 raise ValueError("terrain patch is outside world bounds")
-            for rz, row in enumerate(values):
-                terrain["heights"][z + rz][x:x + len(row)] = [float(v) for v in row]
-            await self.emit("terrain_changed", {"x": x, "z": z, "heights": values})
+            clean = [[float(v) for v in row] for row in values]
+            if not all(math.isfinite(v) and abs(v) <= 10000 for row in clean for v in row):
+                raise ValueError("Terrain heights must be finite and within +/-10000")
+            for rz, row in enumerate(clean):
+                terrain["heights"][z + rz][x:x + len(row)] = row
+            terrain["chunks"]["0,0"]["heights"] = terrain["heights"]
+            await self.emit("terrain_changed", {"x": x, "z": z, "heights": clean})
         elif kind == "define_creature":
             definition_id = str(msg.get("definition_id", "")).lower()[:48]
             definition = msg.get("definition")
