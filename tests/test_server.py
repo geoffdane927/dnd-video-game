@@ -358,6 +358,18 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(m.get("type")=="event" and m.get("event")=="combat_action"
                             and m["data"].get("action")=="retreat" for m in self.dm.messages))
 
+    async def test_npc_threat_decays_over_time(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
+        }))
+        player_id = self.session.clients[self.player]["id"]
+        enemy = self.session.world["entities"]["1"]
+        enemy["threat"] = {player_id: 100.0}
+        self.session.world["players"][player_id]["position"] = [50, 0, 0]
+        await self.session.ai_tick()
+        self.assertLess(enemy["threat"][player_id], 100.0)
+        self.assertGreater(enemy["threat"][player_id], 0.0)
+
     async def test_friendly_companion_protects_player_from_hostile(self):
         await self.session.handle(self.dm, json.dumps({
             "type": "spawn", "creature_id": "guard", "position": [0, 0, 1]
