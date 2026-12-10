@@ -94,6 +94,14 @@ class WorldState:
                     entity["health"] = data["health"]
                 if "alive" in data:
                     entity["alive"] = data["alive"]
+        elif event == "inventory_changed":
+            entity = self.entities.get(str(data.get("entity_id")))
+            if entity:
+                entity["inventory"] = list(data.get("inventory", []))
+        elif event == "equipment_changed":
+            entity = self.entities.get(str(data.get("entity_id")))
+            if entity:
+                entity["equipped_weapon"] = data.get("equipped_weapon")
         elif event in ("player_state", "player_updated"):
             player = data.get("player", data)
             player_id = str(player.get("id", data.get("client_id", "")))
@@ -101,6 +109,16 @@ class WorldState:
                 self.players[player_id] = dict(player)
                 if player_id == self.client_id:
                     self.player = self.players[player_id]
+        elif event == "player_joined":
+            player_id = str(data.get("client_id", ""))
+            if player_id and player_id != self.client_id:
+                self.players.setdefault(player_id, {
+                    "id": player_id, "name": data.get("name", "Player"),
+                    "position": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0],
+                    "health": 100, "max_health": 100, "entity_id": None,
+                })
+        elif event == "client_left":
+            self.players.pop(str(data.get("client_id", "")), None)
         elif event in ("player_health_changed", "player_respawned"):
             player = data.get("player", {})
             player_id = str(player.get("id", ""))
