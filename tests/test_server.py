@@ -486,6 +486,21 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(m.get("type")=="event" and m.get("event")=="combat_action"
                             and m["data"].get("action")=="retreat" for m in self.dm.messages))
 
+    async def test_npc_movement_marks_campaign_dirty_for_autosave(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
+        }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "set_ai", "entity_id": 1, "mode": "wander"
+        }))
+        enemy = self.session.world["entities"]["1"]
+        enemy["wander_target"] = [10.0, 0.0, 0.0]
+        self.session.dirty = False
+        before = list(enemy["position"])
+        await self.session.ai_tick()
+        self.assertNotEqual(enemy["position"], before)
+        self.assertTrue(self.session.dirty)
+
     async def test_npc_threat_decays_over_time(self):
         await self.session.handle(self.dm, json.dumps({
             "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
