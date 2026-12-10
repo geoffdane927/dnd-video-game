@@ -127,7 +127,11 @@ class Session:
             return
         try:
             saved = json.loads(WORLD_PATH.read_text(encoding="utf-8"))
+            if not isinstance(saved, dict):
+                raise ValueError("Saved campaign root must be a JSON object")
             terrain = saved.get("terrain", {})
+            if not isinstance(terrain, dict):
+                terrain = {}
             heights = terrain.get("heights")
             clean_heights = clean_height_grid(heights)
             try:
@@ -172,12 +176,20 @@ class Session:
                 "spacing": self.world["terrain"]["spacing"],
                 "heights": self.world["terrain"]["heights"],
             }
-            self.world["entities"] = {str(e["id"]): e for e in saved.get("entities", [])}
+            saved_entities = saved.get("entities", [])
+            if not isinstance(saved_entities, list):
+                saved_entities = []
+            self.world["entities"] = {
+                str(e["id"]): e for e in saved_entities
+                if isinstance(e, dict) and e.get("id") is not None
+            }
             self.world["next_entity_id"] = max(
                 int(saved.get("next_entity_id", 1)),
                 max((int(k) for k in self.world["entities"]), default=0) + 1,
             )
             saved_definitions = saved.get("definitions", {})
+            if not isinstance(saved_definitions, dict):
+                saved_definitions = {}
             for category in ("creatures", "items", "spells"):
                 if isinstance(saved_definitions.get(category), dict):
                     self.world["definitions"][category].update(saved_definitions[category])
