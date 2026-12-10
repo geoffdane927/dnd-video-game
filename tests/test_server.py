@@ -177,6 +177,21 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         player_id = self.session.clients[self.player]["id"]
         self.assertLess(self.session.world["players"][player_id]["health"], 100)
 
+    async def test_chunked_terrain_create_patch_and_stream_request(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "terrain_chunk_create", "chunk_x": 1, "chunk_z": -1
+        }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "terrain_chunk_patch", "chunk_x": 1, "chunk_z": -1,
+            "x": 2, "z": 3, "heights": [[4.5, 5.5], [6.5, 7.5]]
+        }))
+        await self.session.handle(self.player, json.dumps({
+            "type": "request_chunks", "chunks": [[1, -1]]
+        }))
+        response = self.player.messages[-1]
+        self.assertEqual(response["type"], "terrain_chunks")
+        self.assertEqual(response["chunks"]["1,-1"]["heights"][3][2:4], [4.5, 5.5])
+
     async def test_invalid_vector_is_rejected(self):
         with self.assertRaises(ValueError):
             server.vec3([0, float("nan"), 0])
