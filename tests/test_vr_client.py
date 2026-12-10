@@ -2,7 +2,9 @@ import asyncio
 import math
 import unittest
 
-from vr_client import PlayerConnection, WorldState, VRPreview
+import websockets
+
+from vr_client import PROTOCOL, PlayerConnection, WorldState, VRPreview
 from openxr_immersive import OpenXRImmersiveClient
 
 
@@ -218,6 +220,50 @@ class WorldStateTests(unittest.TestCase):
             "definition": {"name": "Arc Bolt", "damage": 12},
         }, 11)
         self.assertEqual(self.state.definitions["spells"]["arc_bolt"]["damage"], 12)
+
+
+class PlayerConnectionIntegrationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_player_client_sends_handshake_and_receives_welcome(self):
+        handshakes = []
+
+        async def handler(websocket):
+            handshakes.append(json.loads(await websocket.recv()))
+            await websocket.send(json.dumps({
+                "type": "welcome", "protocol": PROTOCOL, "client_id": "player-test",
+                "world": {
+                    "revision": 0, "entities": {},
+                    "players": {"player-test": {
+                        "id": "player-test", "position": [0, 0, 0],
+                        "rotation": [0, 0, 0], "health": 100, "max_health": 100,
+                        "entity_id": None,
+                    }},
+                    "definitions": {"creatures": {}, "items": {}, "spells": {}},
+                    "terrain": {"chunks": {}, "available_chunks": []},
+                },
+            }))
+            await websocket.wait_closed()
+
+        server = await websockets.serve(handler, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        client = PlayerConnection(f"ws://127.0.0.1:{port}", "Integration Tester")
+        received = []
+        try:
+            client.start()
+            for _ in range(100):
+                received.extend(client.poll())
+                if any(message.get("type") == "welcome" for message in received):
+                    break
+                await asyncio.sleep(0.02)
+            welcome = next((m for m in received if m.get("type") == "welcome"), None)
+            self.assertIsNotNone(welcome)
+            self.assertTrue(client.connected.is_set())
+            self.assertEqual(handshakes, [{
+                "type": "hello", "role": "player", "name": "Integration Tester",
+            }])
+        finally:
+            client.close()
+            server.close()
+            await server.wait_closed()
 
 
 if __name__ == "__main__":
