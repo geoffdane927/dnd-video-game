@@ -618,16 +618,21 @@ class Session:
             if target is None and spell.get("type") == "area":
                 targets = [e for e in self.world["entities"].values()
                            if e["id"] != caster["id"] and distance(caster["position"], e["position"]) <= spell["range"]]
+            damage = max(0.0, min(100000.0, float(spell.get("damage", 0))))
+            healing = max(0.0, min(100000.0, float(spell.get("heal", 0))))
             for affected in targets:
-                if spell["damage"]:
-                    affected["health"] = max(0.0, affected["health"] - spell["damage"])
+                if damage > 0 and affected.get("alive", True):
+                    affected["health"] = max(0.0, affected["health"] - damage)
                     affected["alive"] = affected["health"] > 0
-                    await self.emit("entity_damaged", {"entity_id": affected["id"], "amount": spell["damage"],
+                    await self.emit("entity_damaged", {"entity_id": affected["id"], "amount": damage,
                                                        "health": affected["health"], "alive": affected["alive"]})
-                if spell.get("heal", 0):
-                    affected["health"] = min(affected["max_health"], affected["health"] + spell["heal"])
-                    await self.emit("entity_healed", {"entity_id": affected["id"], "amount": spell["heal"],
-                                                      "health": affected["health"]})
+                if healing > 0 and affected.get("alive", True):
+                    before = affected["health"]
+                    affected["health"] = min(affected["max_health"], affected["health"] + healing)
+                    actual_healing = affected["health"] - before
+                    if actual_healing > 0:
+                        await self.emit("entity_healed", {"entity_id": affected["id"], "amount": actual_healing,
+                                                          "health": affected["health"]})
             await self.emit("spell_cast", {"caster_id": caster["id"], "target_id": target_id,
                                            "spell_id": spell_id, "origin": caster["position"],
                                            "affected_ids": [e["id"] for e in targets]})
