@@ -68,6 +68,16 @@ class OpenXRTracking:
                         subaction_paths=hands,
                     ),
                 )
+                move_action = xr.create_action(
+                    action_set=context.default_action_set,
+                    create_info=xr.ActionCreateInfo(
+                        action_type=xr.ActionType.VECTOR2F_INPUT,
+                        action_name="move",
+                        localized_action_name="Move",
+                        count_subaction_paths=2,
+                        subaction_paths=hands,
+                    ),
+                )
                 button_actions = {}
                 for action_name, label in (
                     ("attack", "Attack"), ("use_item", "Use Item"),
@@ -101,6 +111,7 @@ class OpenXRTracking:
                     ],
                     "/interaction_profiles/oculus/touch_controller": [
                         (pose_action, "/user/hand/left/input/grip/pose"),
+                        (move_action, "/user/hand/left/input/thumbstick"),
                         (pose_action, "/user/hand/right/input/grip/pose"),
                         (button_actions["attack"], "/user/hand/right/input/trigger/click"),
                         (button_actions["use_item"], "/user/hand/left/input/trigger/click"),
@@ -109,12 +120,14 @@ class OpenXRTracking:
                     ],
                     "/interaction_profiles/valve/index_controller": [
                         (pose_action, "/user/hand/left/input/grip/pose"),
+                        (move_action, "/user/hand/left/input/thumbstick"),
                         (pose_action, "/user/hand/right/input/grip/pose"),
                         (button_actions["attack"], "/user/hand/right/input/trigger/click"),
                         (button_actions["use_item"], "/user/hand/left/input/trigger/click"),
                     ],
                     "/interaction_profiles/htc/vive_controller": [
                         (pose_action, "/user/hand/left/input/grip/pose"),
+                        (move_action, "/user/hand/left/input/trackpad"),
                         (pose_action, "/user/hand/right/input/grip/pose"),
                         (button_actions["attack"], "/user/hand/right/input/trigger/click"),
                         (button_actions["use_item"], "/user/hand/left/input/trigger/click"),
@@ -207,6 +220,17 @@ class OpenXRTracking:
                                 )
                                 button_state[action_name] = bool(state.is_active and state.current_state)
                             sample["buttons"] = button_state
+                            move_state = xr.get_action_state_vector2f(
+                                session=context.session,
+                                get_info=xr.ActionStateGetInfo(
+                                    action=move_action, subaction_path=hands[0],
+                                ),
+                            )
+                            if move_state.is_active:
+                                sample["move"] = [
+                                    float(move_state.current_state.x),
+                                    float(move_state.current_state.y),
+                                ]
                         except Exception:
                             sample["hands"] = [None, None]
 
