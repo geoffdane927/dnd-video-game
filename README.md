@@ -51,7 +51,15 @@ python -m pip install -r requirements.txt
 python main.py
 \`\`\`
 
-The editor is currently a standalone local authoring window. Its current UI controls are listed below. The authoritative network server runs as a separate process; the next integration step is to make terrain/entity edits in the graphical editor publish live commands automatically.
+For a live networked editor (PowerShell), use the same token as the server:
+
+\`\`\`powershell
+$env:DND_SERVER_URL = "ws://127.0.0.1:8765"
+$env:DND_DM_TOKEN = "the-same-secret-used-by-server"
+python main.py
+\`\`\`
+
+The editor can run offline or connect directly to the authoritative server. To enable live editing, set `DND_SERVER_URL` and `DND_DM_TOKEN` in the same terminal before launching it. The editor then loads the server's current world, publishes terrain sculpting and entity commands, and receives changes made by other connected clients.
 
 ## Run the multiplayer server
 
@@ -124,6 +132,12 @@ The initial creature templates are \`goblin\`, \`guard\`, \`wolf\`, \`skeleton\`
 - **F5** — save editor world
 - **F9** — load editor world
 - **Ctrl+Z / Ctrl+Y** — undo / redo terrain sculpt strokes
+- **Tab** — select next entity
+- **Delete** — despawn selected entity (networked mode)
+- **F** — possess selected entity (networked mode)
+- **R** — release possession
+- **G** — cycle selected entity AI mode
+- **Arrow keys / Page Up / Page Down** — move selected entity
 - **Esc** — release mouse capture / quit
 
 ## Networking for the VR developer
