@@ -68,6 +68,7 @@ All commands below require a DM connection:
 | \`define_item\` | \`definition_id, definition\` | Adds/updates item template |
 | \`define_spell\` | \`definition_id, definition\` | Adds/updates spell template |
 | \`give_item\` | \`entity_id, item_id\` | Adds an item to entity inventory |
+| \`equip_item\` | \`entity_id, item_id\` | Equips an owned weapon on an entity (for example, an NPC) |
 | \`cast_spell\` | \`caster_id, spell_id, target_id?\` | Casts a server-validated spell |
 | \`save_world\` | optional \`request_id\` | Saves authoritative world to disk |
 | \`set_player_entity\` | \`player_id, entity_id|null\` | Assigns a player to a living entity (one player per character) |
