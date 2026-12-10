@@ -20,10 +20,10 @@ async def main() -> None:
             print(welcome)
             return
         print(f"Connected to {URL}. World: {welcome['world']['world_id']}")
-        print("Commands: spawn <creature_id> <x> <y> <z> | ai <id> <mode> | possess <id> | release |")
+        print("Commands: spawn <creature_id> <x> <y> <z> | ai <id> <mode> [target_id] | possess <id> | release |")
         print("          move <id> <x> <y> <z> | damage <id> <amount> | despawn <id> | give <id> <item> |")
         print("          cast <caster_id> <spell_id> [target_id] | define-creature <id> <name> <health> <speed> <team> <damage> <aggro> |")
-        print("          define-item <id> <name> <type> <damage> <heal> <range> | define-spell <id> <name> <type> <damage> <heal> <range> <cooldown> | save | snapshot | assign <player_id> <entity_id|none> | quit")
+        print("          define-item <id> <name> <type> <damage> <heal> <range> | define-spell <id> <name> <type> <damage> <heal> <range> <cooldown> | save | snapshot | assign <player_id> <entity_id|none> | chunk-create <cx> <cz> | chunk-height <cx> <cz> <x> <z> <height> | quit")
         async def reader():
             async for raw in ws:
                 msg = json.loads(raw)
@@ -43,8 +43,9 @@ async def main() -> None:
                     msg = None
                     if cmd == "spawn" and len(a) == 4:
                         msg = {"type": "spawn", "creature_id": a[0], "position": list(map(float, a[1:]))}
-                    elif cmd == "ai" and len(a) == 2:
-                        msg = {"type": "set_ai", "entity_id": int(a[0]), "mode": a[1]}
+                    elif cmd == "ai" and len(a) in (2, 3):
+                        msg = {"type": "set_ai", "entity_id": int(a[0]), "mode": a[1],
+                               "target_id": int(a[2]) if len(a) == 3 else None}
                     elif cmd == "possess" and len(a) == 1:
                         msg = {"type": "possess", "entity_id": int(a[0])}
                     elif cmd == "release":
