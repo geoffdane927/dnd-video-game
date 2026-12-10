@@ -47,7 +47,7 @@ async def main() -> None:
                         msg = {"type": "possess", "entity_id": int(a[0])}
                     elif cmd == "release":
                         msg = {"type": "release"}
-                    elif cmd == "move" and len(a) == 5:
+                    elif cmd == "move" and len(a) == 4:
                         msg = {"type": "move_entity", "entity_id": int(a[0]), "position": list(map(float, a[1:]))}
                     elif cmd == "damage" and len(a) == 2:
                         msg = {"type": "damage", "entity_id": int(a[0]), "amount": float(a[1])}
