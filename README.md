@@ -141,7 +141,7 @@ save
 snapshot
 ```
 
-The initial creature templates are `goblin`, `guard`, `wolf`, `skeleton`, and `dummy`. Available starter items are `iron_sword`, `wooden_staff`, and `health_potion`; starter spells are `fire_bolt`, `heal`, and `frost_nova`.
+The initial creature templates are `goblin`, `guard`, `wolf`, `skeleton`, and `dummy`. Available starter items are `iron_sword`, `wooden_staff`, `shortbow`, and `health_potion`; starter spells are `fire_bolt`, `heal`, and `frost_nova`.
 
 Additional DM console examples:
 
