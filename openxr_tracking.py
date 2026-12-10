@@ -68,6 +68,21 @@ class OpenXRTracking:
                         subaction_paths=hands,
                     ),
                 )
+                button_actions = {}
+                for action_name, label in (
+                    ("attack", "Attack"), ("use_item", "Use Item"),
+                    ("fire_spell", "Fire Spell"), ("heal_spell", "Heal Spell"),
+                ):
+                    button_actions[action_name] = xr.create_action(
+                        action_set=context.default_action_set,
+                        create_info=xr.ActionCreateInfo(
+                            action_type=xr.ActionType.BOOLEAN_INPUT,
+                            action_name=action_name,
+                            localized_action_name=label,
+                            count_subaction_paths=2,
+                            subaction_paths=hands,
+                        ),
+                    )
                 spaces = [
                     xr.create_action_space(
                         session=context.session,
@@ -77,30 +92,50 @@ class OpenXRTracking:
                     )
                     for hand in hands
                 ]
-                for profile in (
-                    "/interaction_profiles/khr/simple_controller",
-                    "/interaction_profiles/oculus/touch_controller",
-                    "/interaction_profiles/valve/index_controller",
-                    "/interaction_profiles/htc/vive_controller",
-                ):
+                profiles = {
+                    "/interaction_profiles/khr/simple_controller": [
+                        (pose_action, "/user/hand/left/input/grip/pose"),
+                        (pose_action, "/user/hand/right/input/grip/pose"),
+                        (button_actions["attack"], "/user/hand/right/input/select/click"),
+                        (button_actions["use_item"], "/user/hand/left/input/select/click"),
+                    ],
+                    "/interaction_profiles/oculus/touch_controller": [
+                        (pose_action, "/user/hand/left/input/grip/pose"),
+                        (pose_action, "/user/hand/right/input/grip/pose"),
+                        (button_actions["attack"], "/user/hand/right/input/trigger/click"),
+                        (button_actions["use_item"], "/user/hand/left/input/trigger/click"),
+                        (button_actions["fire_spell"], "/user/hand/right/input/thumbstick/click"),
+                        (button_actions["heal_spell"], "/user/hand/left/input/thumbstick/click"),
+                    ],
+                    "/interaction_profiles/valve/index_controller": [
+                        (pose_action, "/user/hand/left/input/grip/pose"),
+                        (pose_action, "/user/hand/right/input/grip/pose"),
+                        (button_actions["attack"], "/user/hand/right/input/trigger/click"),
+                        (button_actions["use_item"], "/user/hand/left/input/trigger/click"),
+                    ],
+                    "/interaction_profiles/htc/vive_controller": [
+                        (pose_action, "/user/hand/left/input/grip/pose"),
+                        (pose_action, "/user/hand/right/input/grip/pose"),
+                        (button_actions["attack"], "/user/hand/right/input/trigger/click"),
+                        (button_actions["use_item"], "/user/hand/left/input/trigger/click"),
+                    ],
+                }
+                for profile, entries in profiles.items():
                     try:
-                        bindings = (xr.ActionSuggestedBinding * 2)(
+                        bindings = (xr.ActionSuggestedBinding * len(entries))(
                             *[
                                 xr.ActionSuggestedBinding(
-                                    action=pose_action,
-                                    binding=xr.string_to_path(
-                                        context.instance,
-                                        f"/user/hand/{hand_name}/input/grip/pose",
-                                    ),
+                                    action=action,
+                                    binding=xr.string_to_path(context.instance, path),
                                 )
-                                for hand_name in ("left", "right")
+                                for action, path in entries
                             ]
                         )
                         xr.suggest_interaction_profile_bindings(
                             instance=context.instance,
                             suggested_bindings=xr.InteractionProfileSuggestedBinding(
                                 interaction_profile=xr.string_to_path(context.instance, profile),
-                                count_suggested_bindings=2,
+                                count_suggested_bindings=len(entries),
                                 suggested_bindings=bindings,
                             ),
                         )
@@ -161,6 +196,17 @@ class OpenXRTracking:
                                 else:
                                     hands_data.append(None)
                             sample["hands"] = hands_data
+                            button_state = {}
+                            for action_name, action in button_actions.items():
+                                hand_index = 1 if action_name in ("attack", "fire_spell") else 0
+                                state = xr.get_action_state_boolean(
+                                    session=context.session,
+                                    get_info=xr.ActionStateGetInfo(
+                                        action=action, subaction_path=hands[hand_index],
+                                    ),
+                                )
+                                button_state[action_name] = bool(state.is_active and state.current_state)
+                            sample["buttons"] = button_state
                         except Exception:
                             sample["hands"] = [None, None]
 
