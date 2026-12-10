@@ -113,7 +113,7 @@ The snapshot contains:
 - \`definitions.creatures/items/spells\`
 - \`next_entity_id\`
 
-World coordinates use metres as a convention. +Y is up; +X and +Z are horizontal. Entity rotation is Euler radians \`[pitch,yaw,roll]\`. The editor's current terrain is a heightmap, so caves/overhangs are not represented yet. Chunk size is 64 cells / 65 vertices with 2 world units between vertices. Chunk `0,0` spans world X/Z from -64 to +64; each increment in chunk X or Z moves the chunk origin by 128 units. Shared edge vertices should match between adjacent chunks to avoid cracks.
+World coordinates use metres as a convention. +Y is up; +X and +Z are horizontal. Entity rotation is Euler radians \`[pitch,yaw,roll]\`. The editor's current terrain is a heightmap, so caves/overhangs are not represented yet. Chunk size is 64 cells / 65 vertices with 2 world units between vertices. Chunk `0,0` spans world X/Z from -64 to +64; each increment in chunk X or Z moves the chunk origin by 128 units. When the DM creates a chunk without supplying heights, the server copies shared border vertices from existing neighbors to prevent seams. If clients provide a custom heightmap, they are responsible for matching its shared edges.
 
 ## Recommended VR client loop
 
