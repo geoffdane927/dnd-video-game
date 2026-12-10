@@ -208,8 +208,12 @@ class Studio:
         self.mouse_look = False
         self.running = True
         self.ui_surface = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        self.ui_texture = 0
+        self.entity_quadric = None
         self.terrain_display_list = 0
         self._setup_gl()
+        self.ui_texture = glGenTextures(1)
+        self.entity_quadric = gluNewQuadric()
         self._rebuild_terrain()
 
     def _setup_gl(self):
@@ -313,7 +317,9 @@ class Studio:
             glCallList(self.terrain_display_list)
 
     def _draw_entities(self):
-        quad = gluNewQuadric()
+        quad = self.entity_quadric
+        if quad is None:
+            return
         selected_id = self.selected_entity_id
         for entity in self.world.entities:
             glPushMatrix()
@@ -408,7 +414,6 @@ class Studio:
                 glPopMatrix()
                 glEnable(GL_LIGHTING)
             glPopMatrix()
-        gluDeleteQuadric(quad)
 
     def _draw_ui(self):
         s = self.ui_surface
@@ -451,8 +456,7 @@ class Studio:
         glMatrixMode(GL_PROJECTION); glPushMatrix(); glLoadIdentity()
         glOrtho(0, WIDTH, HEIGHT, 0, -1, 1)
         glMatrixMode(GL_MODELVIEW); glPushMatrix(); glLoadIdentity()
-        texture = glGenTextures(1)
-        glBindTexture(GL_TEXTURE_2D, texture)
+        glBindTexture(GL_TEXTURE_2D, self.ui_texture)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
         glEnable(GL_TEXTURE_2D)
@@ -465,7 +469,6 @@ class Studio:
         glTexCoord2f(0, 0); glVertex2f(0, HEIGHT)
         glEnd()
         glDisable(GL_TEXTURE_2D)
-        glDeleteTextures([texture])
         glPopMatrix()
         glMatrixMode(GL_PROJECTION); glPopMatrix()
         glMatrixMode(GL_MODELVIEW)
@@ -992,6 +995,15 @@ class Studio:
             pygame.display.flip()
         if self.net:
             self.net.close()
+        if self.terrain_display_list:
+            glDeleteLists(self.terrain_display_list, 1)
+            self.terrain_display_list = 0
+        if self.ui_texture:
+            glDeleteTextures([self.ui_texture])
+            self.ui_texture = 0
+        if self.entity_quadric is not None:
+            gluDeleteQuadric(self.entity_quadric)
+            self.entity_quadric = None
         pygame.quit()
 
 
