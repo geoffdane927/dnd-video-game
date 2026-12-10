@@ -483,12 +483,46 @@ class Studio:
             return None
         return np.asarray(chunk["heights"], dtype=np.float32)
 
+    def _sync_chunk_edges(self, chunk_key):
+        chunk_x, chunk_z = map(int, chunk_key.split(","))
+        current = self._chunk_heights(chunk_key)
+        if current is None:
+            return set()
+        changed = set()
+        neighbors = (
+            (f"{chunk_x - 1},{chunk_z}", "east", "west"),
+            (f"{chunk_x + 1},{chunk_z}", "west", "east"),
+            (f"{chunk_x},{chunk_z - 1}", "south", "north"),
+            (f"{chunk_x},{chunk_z + 1}", "north", "south"),
+        )
+        for neighbor_key, neighbor_edge, current_edge in neighbors:
+            other = self._chunk_heights(neighbor_key)
+            if other is None:
+                continue
+            if current_edge == "west":
+                other[:, 64] = current[:, 0]
+            elif current_edge == "east":
+                other[:, 0] = current[:, 64]
+            elif current_edge == "north":
+                other[64, :] = current[0, :]
+            elif current_edge == "south":
+                other[0, :] = current[64, :]
+            if neighbor_key == "0,0":
+                self.world.heights = other
+            else:
+                self.terrain_chunks[neighbor_key]["heights"] = other.tolist()
+            changed.add(neighbor_key)
+        return changed
+
     def _set_chunk_heights(self, chunk_key, heights):
         if chunk_key == "0,0":
             self.world.heights = heights
         elif chunk_key in self.terrain_chunks:
             self.terrain_chunks[chunk_key]["heights"] = heights.tolist()
+        changed = self._sync_chunk_edges(chunk_key)
         self._publish_terrain(chunk_key)
+        for neighbor_key in changed:
+            self._publish_terrain(neighbor_key)
 
     def _record_undo(self, chunk_key, heights):
         self.undo_stack.append((chunk_key, heights.copy()))
