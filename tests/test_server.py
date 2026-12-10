@@ -279,6 +279,43 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
                 "type": "set_player_entity", "player_id": second_id, "entity_id": 1
             }))
 
+    async def test_melee_enemy_emits_slash_and_block_actions(self):
+        await self.session.handle(self.dm, json.dumps({"type":"spawn","creature_id":"goblin","position":[0,0,0]}))
+        await self.session.handle(self.dm, json.dumps({"type":"give_item","entity_id":1,"item_id":"iron_sword"}))
+        await self.session.handle(self.dm, json.dumps({"type":"equip_item","entity_id":1,"item_id":"iron_sword"}))
+        player_id=self.session.clients[self.player]["id"]
+        self.session.world["players"][player_id]["position"]=[1.5,0,0]
+        self.session.last_attack[ f"npc:1:{player_id}:iron_sword" ] = server.time.monotonic()-5
+        await self.session.ai_tick()
+        actions=[m["data"]["action"] for m in self.dm.messages if m.get("type")=="event" and m.get("event")=="combat_action"]
+        self.assertIn("slash",actions)
+        self.assertIn("block_start",actions)
+
+    async def test_enemy_bow_draws_and_fires_projectile(self):
+        await self.session.handle(self.dm, json.dumps({"type":"spawn","creature_id":"goblin","position":[0,0,0]}))
+        await self.session.handle(self.dm, json.dumps({"type":"give_item","entity_id":1,"item_id":"shortbow"}))
+        await self.session.handle(self.dm, json.dumps({"type":"equip_item","entity_id":1,"item_id":"shortbow"}))
+        player_id=self.session.clients[self.player]["id"]
+        self.session.world["players"][player_id]["position"]=[8,0,0]
+        await self.session.ai_tick()
+        actions=[m["data"]["action"] for m in self.dm.messages if m.get("type")=="event" and m.get("event")=="combat_action"]
+        shots=[m for m in self.dm.messages if m.get("type")=="event" and m.get("event")=="projectile_fired"]
+        self.assertIn("bow_draw",actions)
+        self.assertIn("bow_release",actions)
+        self.assertTrue(shots)
+        self.assertEqual(self.session.world["players"][player_id]["health"],91)
+
+    async def test_block_reduces_damage_received_by_enemy(self):
+        await self.session.handle(self.dm, json.dumps({"type":"spawn","creature_id":"goblin","position":[0,0,0]}))
+        player_id=self.session.clients[self.player]["id"]
+        await self.session.handle(self.dm, json.dumps({"type":"give_item","entity_id":1,"item_id":"iron_sword"}))
+        await self.session.handle(self.dm, json.dumps({"type":"equip_item","entity_id":1,"item_id":"iron_sword"}))
+        await self.session.handle(self.dm, json.dumps({"type":"set_player_entity","player_id":player_id,"entity_id":1}))
+        target=self.session.entity(1)
+        target["blocking_until"]=server.time.monotonic()+2
+        await self.session.handle(self.player,json.dumps({"type":"player_attack","target_id":1,"item_id":"iron_sword"}))
+        self.assertEqual(target["health"],21.6)
+
     async def test_enemy_equips_and_uses_inventory_weapon(self):
         await self.session.handle(self.dm, json.dumps({
             "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
