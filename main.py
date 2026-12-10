@@ -968,6 +968,7 @@ class Studio:
                             try:
                                 self.world.load(SAVE_FILE); self.undo_stack.clear(); self.redo_stack.clear()
                                 self.selected_entity_id = None
+                                self._rebuild_terrain()
                                 self.status = f"Loaded {SAVE_FILE}"
                             except Exception as exc:
                                 self.status = f"Load failed: {exc}"
