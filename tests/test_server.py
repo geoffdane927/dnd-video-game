@@ -324,7 +324,8 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         await self.session.handle(self.dm, json.dumps({"type":"equip_item","entity_id":1,"item_id":"iron_sword"}))
         player_id=self.session.clients[self.player]["id"]
         self.session.world["players"][player_id]["position"]=[1.5,0,0]
-        self.session.world["entities"]["1"]["last_hit_time"]=server.time.monotonic()\n        self.session.world["entities"]["1"]["health"]=15
+        self.session.world["entities"]["1"]["last_hit_time"]=server.time.monotonic()
+        self.session.world["entities"]["1"]["health"]=15
         before=list(self.session.world["entities"]["1"]["position"])
         await self.session.ai_tick()
         entity=self.session.world["entities"]["1"]
