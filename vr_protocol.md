@@ -87,7 +87,7 @@ Example custom creature:
 Example custom weapon:
 
 \`\`\`json
-{"type":"define_item","definition_id":"moonblade","definition":{"name":"Moonblade","type":"weapon","damage":27,"range":3.0}}
+{"type":"define_item","definition_id":"storm_bow","definition":{"name":"Storm Bow","type":"weapon","weapon_class":"bow","damage":16,"range":32,"cooldown":1.2,"projectile_speed":35,"visual":{"model_id":"storm_bow"}}}
 \`\`\`
 
 Example custom spell:
@@ -110,7 +110,7 @@ Example custom spell:
 
 Treat all event payloads as data, not executable code. Render an entity using its \`definition_id\` and your own local asset mapping. If an unknown definition arrives, render a fallback placeholder. Entity IDs are stable within a saved campaign; player/client IDs are session IDs.
 
-Custom creature, item, and spell definitions may include a `visual` object. Supported hints include `model_id`, `animation_set`, `icon_id`, `effect_id`, `particle_style`, `color`, and `scale`, depending on definition category. These are identifiers and presentation hints only; the VR client must resolve them to its own local asset files and render pipelines.
+Custom weapon definitions support `weapon_class` (`melee` or `bow`), `damage`, `range`, `cooldown`, and `projectile_speed` (used by bows). Custom creature, item, and spell definitions may include a `visual` object. Supported hints include `model_id`, `animation_set`, `icon_id`, `effect_id`, `particle_style`, `color`, and `scale`, depending on definition category. These are identifiers and presentation hints only; the VR client must resolve them to its own local asset files and render pipelines.
 
 ## World snapshot
 
