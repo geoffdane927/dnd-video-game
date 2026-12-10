@@ -124,12 +124,14 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
             "terrain": {"size": 65, "spacing": 0, "heights": heights,
                         "chunks": {"1,0": {"chunk_x": 1, "chunk_z": 0,
                                            "heights": [[float("inf")] * 65 for _ in range(65)]}}},
-            "entities": [], "definitions": {},
+            "entities": [{"id": 1, "position": [float("nan"), 0, 0],
+                          "health": 10, "max_health": 10}], "definitions": {},
         }), encoding="utf-8")
         reloaded = server.Session()
         self.assertEqual(reloaded.world["terrain"]["spacing"], 2.0)
         self.assertEqual(reloaded.world["terrain"]["heights"][0][0], 0.0)
         self.assertEqual(set(reloaded.world["terrain"]["chunks"]), {"0,0"})
+        self.assertEqual(reloaded.world["entities"], {})
 
     async def test_save_and_reload(self):
         await self.session.handle(self.dm, json.dumps({
