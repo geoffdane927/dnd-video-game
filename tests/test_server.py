@@ -189,6 +189,36 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         }))
         self.assertEqual(self.session.world["entities"]["2"]["health"], 14)
 
+    async def test_player_cannot_walk_through_npc_and_slides_along_it(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "guard", "position": [1.0, 0.0, 0.0]
+        }))
+        player_id = self.session.clients[self.player]["id"]
+        client = self.session.clients[self.player]
+        client["last_pose_time"] = server.time.monotonic() - 1.0
+        await self.session.handle(self.player, json.dumps({
+            "type": "player_state", "position": [1.0, 0.0, 1.0], "rotation": [0, 0, 0]
+        }))
+        position = self.session.world["players"][player_id]["position"]
+        self.assertAlmostEqual(position[0], 0.0)
+        self.assertAlmostEqual(position[2], 1.0)
+        self.assertGreaterEqual(math.hypot(position[0] - 1.0, position[2]), 0.8)
+
+    async def test_assigned_character_does_not_collide_with_its_player(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "guard", "position": [0, 0, 0]
+        }))
+        player_id = self.session.clients[self.player]["id"]
+        await self.session.handle(self.dm, json.dumps({
+            "type": "set_player_entity", "player_id": player_id, "entity_id": 1
+        }))
+        self.session.clients[self.player]["last_pose_time"] = server.time.monotonic() - 1.0
+        await self.session.handle(self.player, json.dumps({
+            "type": "player_state", "position": [2, 0, 0], "rotation": [0, 0, 0]
+        }))
+        self.assertEqual(self.session.world["players"][player_id]["position"], [2.0, 0.0, 0.0])
+        self.assertEqual(self.session.world["entities"]["1"]["position"], [2.0, 0.0, 0.0])
+
     async def test_player_cannot_teleport_with_pose_update(self):
         player_id = self.session.clients[self.player]["id"]
         self.session.clients[self.player]["last_pose_time"] = server.time.monotonic()
