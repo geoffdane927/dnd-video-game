@@ -473,8 +473,23 @@ class Studio:
             previous_delta = delta
         return None
 
-    def _record_undo(self):
-        self.undo_stack.append(self.world.heights.copy())
+    def _chunk_heights(self, chunk_key):
+        if chunk_key == "0,0":
+            return self.world.heights
+        chunk = self.terrain_chunks.get(chunk_key)
+        if not chunk:
+            return None
+        return np.asarray(chunk["heights"], dtype=np.float32)
+
+    def _set_chunk_heights(self, chunk_key, heights):
+        if chunk_key == "0,0":
+            self.world.heights = heights
+        elif chunk_key in self.terrain_chunks:
+            self.terrain_chunks[chunk_key]["heights"] = heights.tolist()
+        self._publish_terrain(chunk_key)
+
+    def _record_undo(self, chunk_key, heights):
+        self.undo_stack.append((chunk_key, heights.copy()))
         if len(self.undo_stack) > 100:
             self.undo_stack.pop(0)
         self.redo_stack.clear()
@@ -483,52 +498,75 @@ class Studio:
         if not self.undo_stack:
             self.status = "Nothing to undo."
             return
-        self.redo_stack.append(self.world.heights.copy())
-        self.world.heights = self.undo_stack.pop()
-        self._publish_terrain()
-        self.status = "Terrain edit undone."
+        chunk_key, previous = self.undo_stack.pop()
+        current = self._chunk_heights(chunk_key)
+        if current is not None:
+            self.redo_stack.append((chunk_key, current.copy()))
+            self._set_chunk_heights(chunk_key, previous)
+            self.status = "Terrain edit undone."
 
     def _redo(self):
         if not self.redo_stack:
             self.status = "Nothing to redo."
             return
-        self.undo_stack.append(self.world.heights.copy())
-        self.world.heights = self.redo_stack.pop()
-        self._publish_terrain()
-        self.status = "Terrain edit redone."
+        chunk_key, next_heights = self.redo_stack.pop()
+        current = self._chunk_heights(chunk_key)
+        if current is not None:
+            self.undo_stack.append((chunk_key, current.copy()))
+            self._set_chunk_heights(chunk_key, next_heights)
+            self.status = "Terrain edit redone."
 
     def _sculpt(self, mx: int, my: int):
         hit = self._ray_ground(mx, my)
-        if hit is None: return
+        if hit is None:
+            return
         half = (GRID_SIZE - 1) * GRID_SPACING * 0.5
-        cx = int(round((hit[0] + half) / GRID_SPACING))
-        cz = int(round((hit[2] + half) / GRID_SPACING))
+        chunk_width = (GRID_SIZE - 1) * GRID_SPACING
+        chunk_x = math.floor((float(hit[0]) + half) / chunk_width)
+        chunk_z = math.floor((float(hit[2]) + half) / chunk_width)
+        chunk_key = f"{chunk_x},{chunk_z}"
+        heights = self._chunk_heights(chunk_key)
+        if heights is None:
+            self.status = "That terrain chunk is not loaded."
+            return
+        origin_x = -half + chunk_x * chunk_width
+        origin_z = -half + chunk_z * chunk_width
+        cx = max(0, min(GRID_SIZE - 1, int(round((float(hit[0]) - origin_x) / GRID_SPACING))))
+        cz = max(0, min(GRID_SIZE - 1, int(round((float(hit[2]) - origin_z) / GRID_SPACING))))
         radius = max(1.0, self.brush_radius / GRID_SPACING)
-        self._record_undo()
-        old_center = float(self.world.heights[cz, cx])
+        self._record_undo(chunk_key, heights)
+        old_center = float(heights[cz, cx])
         for z in range(max(0, cz - int(radius)), min(GRID_SIZE, cz + int(radius) + 1)):
             for x in range(max(0, cx - int(radius)), min(GRID_SIZE, cx + int(radius) + 1)):
                 d = math.hypot(x - cx, z - cz)
-                if d > radius: continue
+                if d > radius:
+                    continue
                 falloff = 1.0 - d / radius
                 if self.tool == "raise":
-                    self.world.heights[z, x] += self.brush_strength * 0.13 * falloff
+                    heights[z, x] += self.brush_strength * 0.13 * falloff
                 elif self.tool == "lower":
-                    self.world.heights[z, x] -= self.brush_strength * 0.13 * falloff
+                    heights[z, x] -= self.brush_strength * 0.13 * falloff
                 elif self.tool == "flatten":
-                    self.world.heights[z, x] += (old_center - self.world.heights[z, x]) * falloff * 0.25
+                    heights[z, x] += (old_center - heights[z, x]) * falloff * 0.25
                 elif self.tool == "smooth":
-                    patch = self.world.heights[max(0, z-1):min(GRID_SIZE, z+2),
-                                                max(0, x-1):min(GRID_SIZE, x+2)]
-                    self.world.heights[z, x] += (float(patch.mean()) - self.world.heights[z, x]) * falloff * 0.25
-        self._publish_terrain()
+                    patch = heights[max(0, z-1):min(GRID_SIZE, z+2),
+                                    max(0, x-1):min(GRID_SIZE, x+2)]
+                    heights[z, x] += (float(patch.mean()) - heights[z, x]) * falloff * 0.25
+        self._set_chunk_heights(chunk_key, heights)
 
-    def _publish_terrain(self):
-        if self.net and self.net.connected.is_set():
-            self.net.send({
-                "type": "terrain_patch", "x": 0, "z": 0,
-                "heights": self.world.heights.astype(float).tolist()
-            })
+    def _publish_terrain(self, chunk_key="0,0"):
+        if not self.net or not self.net.connected.is_set():
+            return
+        if chunk_key == "0,0":
+            self.net.send({"type": "terrain_patch", "x": 0, "z": 0,
+                           "heights": self.world.heights.astype(float).tolist()})
+        else:
+            chunk = self.terrain_chunks.get(chunk_key)
+            if chunk:
+                chunk_x, chunk_z = map(int, chunk_key.split(","))
+                self.net.send({"type": "terrain_chunk_patch", "chunk_x": chunk_x,
+                               "chunk_z": chunk_z, "x": 0, "z": 0,
+                               "heights": chunk["heights"]})
 
     def _apply_server_entity(self, item):
         entity_id = int(item["id"])
