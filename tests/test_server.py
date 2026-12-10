@@ -160,6 +160,19 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
                 "type": "player_attack", "target_id": 1, "item_id": "iron_sword"
             }))
 
+    async def test_healing_spell_works_without_damage_field(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "guard", "position": [0, 0, 0]
+        }))
+        entity = self.session.world["entities"]["1"]
+        entity["health"] = 30
+        await self.session.handle(self.dm, json.dumps({
+            "type": "cast_spell", "caster_id": 1, "spell_id": "heal", "target_id": 1
+        }))
+        self.assertEqual(entity["health"], 52)
+        self.assertTrue(any(m.get("type") == "event" and m.get("event") == "entity_healed"
+                            and m["data"].get("amount") == 22 for m in self.dm.messages))
+
     async def test_player_can_cast_area_spell_as_assigned_character(self):
         await self.session.handle(self.dm, json.dumps({
             "type": "spawn", "creature_id": "guard", "position": [0, 0, 0]
