@@ -135,6 +135,7 @@ class Studio:
         self.font = pygame.font.SysFont("segoeui", 18)
         self.small_font = pygame.font.SysFont("segoeui", 14)
         self.world = World()
+        self.selected_entity_id = None
         self.net = NetworkClient.from_environment()
         self.network_label = "Offline editor"
         if self.net:
@@ -238,7 +239,7 @@ class Studio:
         self._text(s, "DUNGEON MASTER STUDIO", 30, 27, self.font, (238, 242, 248))
         self._text(s, self.network_label, 270, 32, self.small_font, (137, 205, 168) if self.net else (137, 165, 188))
 
-        pygame.draw.rect(s, (20, 27, 35, 238), (14, 82, PANEL_WIDTH, 550), border_radius=8)
+        pygame.draw.rect(s, (20, 27, 35, 238), (14, 82, PANEL_WIDTH, 690), border_radius=8)
         self._text(s, "WORLD TOOLS", 30, 98, self.font, (225, 232, 240))
         labels = [("1", "Raise terrain", "raise"), ("2", "Lower terrain", "lower"),
                   ("3", "Smooth terrain", "smooth"), ("4", "Flatten terrain", "flatten")]
@@ -255,6 +256,9 @@ class Studio:
             pygame.draw.rect(s, (48, 59, 72), rect, border_radius=5)
             self._text(s, label, rect.x + 12, rect.y + 7, self.small_font, (245, 247, 250))
         self._text(s, f"Entities: {len(self.world.entities)}", 30, 602, self.small_font, (165, 187, 202))
+        self._text(s, f"Selected: {self.selected_entity_id if self.selected_entity_id is not None else 'None'}  (Tab)", 30, 628, self.small_font, (205, 215, 225))
+        self._text(s, "Delete despawn  F possess  R release  G cycle AI", 30, 650, self.small_font, (165, 187, 202))
+        self._text(s, "Arrows move selected  PgUp/PgDn height", 30, 672, self.small_font, (165, 187, 202))
 
         pygame.draw.rect(s, (18, 24, 31, 225), (14, HEIGHT - 52, WIDTH - 28, 38), border_radius=6)
         self._text(s, self.status, 28, HEIGHT - 43, self.small_font, (224, 231, 238))
@@ -433,6 +437,7 @@ class Studio:
         for item in world.get("entities", {}).values():
             self._apply_server_entity(item)
         self.world.next_id = int(world.get("next_entity_id", self.world.next_id))
+        if self.selected_entity_id not in [e.id for e in self.world.entities]: self.selected_entity_id = None
         self.status = "Connected: authoritative campaign state received."
 
     def _poll_network(self):
@@ -455,6 +460,7 @@ class Studio:
                     self._apply_server_entity(data["entity"])
                 elif event == "entity_despawned":
                     self.world.entities = [e for e in self.world.entities if e.id != int(data["entity_id"])]
+                    if self.selected_entity_id == int(data["entity_id"]): self.selected_entity_id = None
                 elif event in ("entity_moved", "entity_state"):
                     entity = next((e for e in self.world.entities if e.id == int(data["entity_id"])), None)
                     if entity:
@@ -473,6 +479,32 @@ class Studio:
                     self.status = f"Player joined: {data.get('name', 'Player')}"
                 elif event == "client_left":
                     self.status = f"Client left: {data.get('name', 'Player')}"
+
+    def _selected_entity(self):
+        return next((e for e in self.world.entities if e.id == self.selected_entity_id), None)
+
+    def _select_next_entity(self):
+        if not self.world.entities:
+            self.selected_entity_id = None
+            self.status = "No entities to select."
+            return
+        ids = [e.id for e in self.world.entities]
+        if self.selected_entity_id not in ids:
+            self.selected_entity_id = ids[0]
+        else:
+            self.selected_entity_id = ids[(ids.index(self.selected_entity_id) + 1) % len(ids)]
+        entity = self._selected_entity()
+        self.status = f"Selected entity {entity.id}: {entity.kind}"
+
+    def _move_selected(self, dx, dy, dz):
+        entity = self._selected_entity()
+        if not entity:
+            return
+        position = [entity.position[0] + dx, entity.position[1] + dy, entity.position[2] + dz]
+        if self.net and self.net.connected.is_set():
+            self.net.send({"type": "move_entity", "entity_id": entity.id, "position": position})
+        else:
+            entity.position = position
 
     def _spawn(self, kind: str):
         p = self.camera.position + self.camera.forward() * 14.0
@@ -526,6 +558,41 @@ class Studio:
                         self.brush_strength = min(8.0, self.brush_strength + 0.1)
                     elif event.key in (pygame.K_MINUS, pygame.K_KP_MINUS):
                         self.brush_strength = max(0.1, self.brush_strength - 0.1)
+                    elif event.key == pygame.K_TAB:
+                        self._select_next_entity()
+                    elif event.key == pygame.K_DELETE:
+                        entity = self._selected_entity()
+                        if entity and self.net and self.net.connected.is_set():
+                            self.net.send({"type": "despawn", "entity_id": entity.id})
+                        elif entity:
+                            self.world.entities.remove(entity)
+                        self.selected_entity_id = None
+                    elif event.key == pygame.K_f:
+                        entity = self._selected_entity()
+                        if entity and self.net and self.net.connected.is_set():
+                            self.net.send({"type": "possess", "entity_id": entity.id})
+                    elif event.key == pygame.K_r:
+                        if self.net and self.net.connected.is_set(): self.net.send({"type": "release"})
+                    elif event.key == pygame.K_g:
+                        entity = self._selected_entity()
+                        if entity and self.net and self.net.connected.is_set():
+                            modes = ["idle", "wander", "friendly", "hostile", "follow", "hold"]
+                            current = getattr(entity, "ai", "idle")
+                            next_mode = modes[(modes.index(current) + 1) % len(modes)] if current in modes else "idle"
+                            self.net.send({"type": "set_ai", "entity_id": entity.id, "mode": next_mode})
+                            self.status = f"Setting AI: {next_mode}"
+                    elif event.key == pygame.K_UP:
+                        self._move_selected(0, 0, -1)
+                    elif event.key == pygame.K_DOWN:
+                        self._move_selected(0, 0, 1)
+                    elif event.key == pygame.K_LEFT:
+                        self._move_selected(-1, 0, 0)
+                    elif event.key == pygame.K_RIGHT:
+                        self._move_selected(1, 0, 0)
+                    elif event.key == pygame.K_PAGEUP:
+                        self._move_selected(0, 1, 0)
+                    elif event.key == pygame.K_PAGEDOWN:
+                        self._move_selected(0, -1, 0)
                     elif event.key == pygame.K_z and event.mod & pygame.KMOD_CTRL:
                         self._undo()
                     elif event.key == pygame.K_y and event.mod & pygame.KMOD_CTRL:
