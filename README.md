@@ -105,6 +105,13 @@ move 1 2 0 2
 release
 damage 2 10
 save
+ai 1 hostile
+ai 2 wander
+possess 1
+move 1 2 0 2
+release
+damage 2 10
+save
 snapshot
 \`\`\`
 
@@ -122,6 +129,7 @@ The initial creature templates are \`goblin\`, \`guard\`, \`wolf\`, \`skeleton\`
 - **- / +** — decrease / increase brush strength
 - **F5** — save editor world
 - **F9** — load editor world
+- **Ctrl+Z / Ctrl+Y** — undo / redo terrain sculpt strokes
 - **Esc** — release mouse capture / quit
 
 ## Networking for the VR developer
