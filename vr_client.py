@@ -809,10 +809,17 @@ def main():
     parser = argparse.ArgumentParser(description="Dungeon Adventure player client (desktop preview)")
     parser.add_argument("--server", default=os.getenv("DND_SERVER_URL", DEFAULT_SERVER))
     parser.add_argument("--name", default=os.getenv("DND_PLAYER_NAME", "Adventurer"))
-    parser.add_argument("--openxr", action="store_true",
-                        help="Use an installed OpenXR runtime for HMD tracking (desktop mirror only)")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--openxr", action="store_true",
+                       help="Use OpenXR tracking with the desktop preview")
+    modes.add_argument("--immersive", action="store_true",
+                       help="Run the native stereo OpenXR headset client")
     args = parser.parse_args()
-    VRPreview(args.server, args.name, use_openxr=args.openxr).run()
+    if args.immersive:
+        from openxr_immersive import OpenXRImmersiveClient
+        OpenXRImmersiveClient(args.server, args.name).run()
+    else:
+        VRPreview(args.server, args.name, use_openxr=args.openxr).run()
 
 
 if __name__ == "__main__":
