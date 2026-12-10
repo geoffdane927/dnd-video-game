@@ -251,6 +251,23 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "only respawn after being knocked out"):
             await self.session.handle(self.player, json.dumps({"type": "player_respawn"}))
 
+    async def test_dm_damage_updates_assigned_player_health(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "guard", "position": [0, 0, 0]
+        }))
+        player_id = self.session.clients[self.player]["id"]
+        await self.session.handle(self.dm, json.dumps({
+            "type": "set_player_entity", "player_id": player_id, "entity_id": 1
+        }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "damage", "entity_id": 1, "amount": 17
+        }))
+        player = self.session.world["players"][player_id]
+        self.assertEqual(player["health"], 48)
+        self.assertEqual(player["max_health"], 65)
+        self.assertTrue(any(m.get("type") == "event" and m.get("event") == "player_health_changed"
+                            and m["data"]["player"]["health"] == 48 for m in self.dm.messages))
+
     async def test_assigned_character_health_tracks_npc_damage_and_respawn(self):
         await self.session.handle(self.dm, json.dumps({
             "type": "spawn", "creature_id": "guard", "position": [0, 0, 0]
