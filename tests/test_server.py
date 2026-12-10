@@ -150,6 +150,22 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         }))
         self.assertEqual(self.session.world["entities"]["2"]["health"], 25)
 
+    async def test_player_respawn_restores_health_and_character(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "guard", "position": [3, 0, 4]
+        }))
+        player_id = self.session.clients[self.player]["id"]
+        await self.session.handle(self.dm, json.dumps({
+            "type": "set_player_entity", "player_id": player_id, "entity_id": 1
+        }))
+        self.session.world["players"][player_id]["health"] = 0
+        self.session.world["entities"]["1"]["health"] = 0
+        self.session.world["entities"]["1"]["alive"] = False
+        await self.session.handle(self.player, json.dumps({"type": "player_respawn"}))
+        self.assertEqual(self.session.world["players"][player_id]["health"], 100)
+        self.assertEqual(self.session.world["entities"]["1"]["health"], 65)
+        self.assertTrue(self.session.world["entities"]["1"]["alive"])
+
     async def test_hostile_ai_attacks_player_in_range(self):
         await self.session.handle(self.dm, json.dumps({
             "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
