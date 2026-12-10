@@ -358,6 +358,30 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(m.get("type")=="event" and m.get("event")=="combat_action"
                             and m["data"].get("action")=="retreat" for m in self.dm.messages))
 
+    async def test_friendly_companion_protects_player_from_hostile(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "guard", "position": [0, 0, 1]
+        }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "goblin", "position": [2, 0, 0]
+        }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "give_item", "entity_id": 1, "item_id": "iron_sword"
+        }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "equip_item", "entity_id": 1, "item_id": "iron_sword"
+        }))
+        player_id = self.session.clients[self.player]["id"]
+        self.session.world["players"][player_id]["position"] = [0, 0, 0]
+        enemy = self.session.world["entities"]["2"]
+        enemy["position"] = [2, 0, 0]
+        before = enemy["health"]
+        self.session.last_attack["friendly:1:2:iron_sword"] = server.time.monotonic() - 5
+        await self.session.ai_tick()
+        self.assertLess(enemy["health"], before)
+        self.assertTrue(any(m.get("type") == "event" and m.get("event") == "npc_attack"
+                            and m["data"].get("attack_type") == "companion" for m in self.dm.messages))
+
     async def test_enemy_equips_and_uses_inventory_weapon(self):
         await self.session.handle(self.dm, json.dumps({
             "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
