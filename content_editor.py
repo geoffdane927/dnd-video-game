@@ -49,7 +49,10 @@ class ContentEditor:
             ("Type", "type", "weapon", "item_type"),
             ("Damage", "damage", "27", "entry"),
             ("Healing", "heal", "0", "entry"),
+            ("Weapon class", "weapon_class", "melee", "weapon_class"),
             ("Range", "range", "3.0", "entry"),
+            ("Cooldown (seconds)", "cooldown", "0.55", "entry"),
+            ("Projectile speed (bow)", "projectile_speed", "22", "entry"),
             ("3D model asset ID", "visual.model_id", "moonblade", "entry"),
             ("Inventory icon ID", "visual.icon_id", "moonblade_icon", "entry"),
             ("Model color", "visual.color", "#c9d5f0", "entry"),
@@ -88,6 +91,8 @@ class ContentEditor:
                 widget = ttk.Combobox(frame, values=("friendly", "hostile", "neutral"), state="readonly", width=36)
             elif kind == "item_type":
                 widget = ttk.Combobox(frame, values=("weapon", "armor", "consumable", "misc"), state="readonly", width=36)
+            elif kind == "weapon_class":
+                widget = ttk.Combobox(frame, values=("melee", "bow"), state="readonly", width=36)
             elif kind == "spell_type":
                 widget = ttk.Combobox(frame, values=("projectile", "area", "healing", "utility"), state="readonly", width=36)
             else:
@@ -119,7 +124,7 @@ class ContentEditor:
                     visual[visual_key] = float(value) if visual_key == "scale" else value
                 elif key in ("max_health",):
                     definition[key] = int(value)
-                elif key in ("speed", "damage", "aggro", "heal", "range", "cooldown"):
+                elif key in ("speed", "damage", "aggro", "heal", "range", "cooldown", "projectile_speed"):
                     definition[key] = float(value)
                 else:
                     definition[key] = value
