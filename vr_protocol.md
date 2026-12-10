@@ -101,14 +101,20 @@ Example custom spell:
 - \`player_joined\`, \`client_left\`, \`player_updated\`, \`player_state\`
 - \`chat\`
 - \`entity_spawned\`, \`entity_despawned\`, \`entity_moved\`, \`entity_state\`, \`entity_updated\`
-- \`entity_damaged\`, \`entity_healed\`, \`player_damaged\`, \`player_respawned\`, \`player_attack\`
+- \`entity_damaged\`, \`entity_healed\`, \`player_damaged\`, \`player_health_changed\`, \`player_respawned\`, \`player_attack\`
 - \`possession_changed\`
-- \`inventory_changed\`
+- \`inventory_changed\`, \`equipment_changed\`
+- \`npc_attack\`
 - \`spell_cast\`
 - \`terrain_changed\`, \`terrain_chunk_created\`, \`terrain_chunk_changed\`
 - \`definition_updated\`
 
 Treat all event payloads as data, not executable code. Render an entity using its \`definition_id\` and your own local asset mapping. If an unknown definition arrives, render a fallback placeholder. Entity IDs are stable within a saved campaign; player/client IDs are session IDs.
+
+Combat and health event details:
+- \`equipment_changed\`: carries \`entity_id\`, \`equipped_weapon\`, and an optional \`reason\` (for example, an AI range-based weapon switch). Update the character's equipped visual accordingly.
+- \`player_health_changed\`: carries the updated \`player\` record, including \`health\`, \`max_health\`, and assigned \`entity_id\`. Use it to refresh health UI when an assigned character is healed or damaged.
+- \`npc_attack\`: identifies the NPC attacker and target, with \`item_id\`, \`damage\`, and \`attack_type\`. Targets may be a player (\`target_player_id\`) or another entity (\`target_id\` for companion attacks). Use this for combat feedback; \`player_damaged\` and \`entity_damaged\` carry resulting health changes.
 
 Custom weapon definitions support `weapon_class` (`melee` or `bow`), `damage`, `range`, `cooldown`, and `projectile_speed` (used by bows). Custom creature, item, and spell definitions may include a `visual` object. Supported hints include `model_id`, `animation_set`, `icon_id`, `effect_id`, `particle_style`, `color`, and `scale`, depending on definition category. These are identifiers and presentation hints only; the VR client must resolve them to its own local asset files and render pipelines.
 
