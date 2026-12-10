@@ -218,7 +218,7 @@ class Session:
                       "position": pos, "rotation": [0.0, 0.0, 0.0], "health": definition["max_health"],
                       "max_health": definition["max_health"], "team": definition["team"],
                       "ai_mode": "hostile" if definition["team"] == "hostile" else "idle",
-                      "possessed_by": None, "inventory": [], "alive": True}
+                      "possessed_by": None, "inventory": [], "alive": True, "home_position": list(pos), "wander_target": None}
             self.world["entities"][str(eid)] = entity
             await self.emit("entity_spawned", {"entity": entity})
         elif kind == "despawn":
@@ -359,7 +359,7 @@ class Session:
 
     async def ai_tick(self) -> None:
         for entity in list(self.world["entities"].values()):
-            if not entity.get("alive", True) or entity.get("possessed_by") or entity.get("ai_mode") not in ("wander", "hostile", "follow"):
+            if not entity.get("alive", True) or entity.get("possessed_by") or entity.get("ai_mode") not in ("wander", "hostile", "follow", "friendly"):
                 continue
             definition = self.world["definitions"]["creatures"].get(entity["definition_id"], {})
             speed = float(definition.get("speed", 2.0))
@@ -385,11 +385,23 @@ class Session:
                                 })
             elif entity["ai_mode"] == "follow":
                 target = self.world["entities"].get(str(entity.get("ai_target")))
-                if target:
+                if target and distance(entity["position"], target["position"]) > 1.5:
                     self._move_toward(entity, target["position"], speed / TICK_RATE)
-            elif random.random() < 0.08:
-                entity["position"][0] += random.uniform(-1, 1)
-                entity["position"][2] += random.uniform(-1, 1)
+            elif entity["ai_mode"] == "friendly":
+                players = [p for p in self.world["players"].values() if p.get("health", 0) > 0]
+                if players:
+                    target = min(players, key=lambda p: distance(entity["position"], p["position"]))
+                    target_distance = distance(entity["position"], target["position"])
+                    if 3.0 < target_distance < 18.0:
+                        self._move_toward(entity, target["position"], speed / TICK_RATE)
+            elif entity["ai_mode"] == "wander":
+                target = entity.get("wander_target")
+                if not target or distance(entity["position"], target) < 0.8:
+                    home = entity.get("home_position", entity["position"])
+                    target = [home[0] + random.uniform(-8, 8), home[1],
+                              home[2] + random.uniform(-8, 8)]
+                    entity["wander_target"] = target
+                self._move_toward(entity, target, speed / TICK_RATE)
             await self.broadcast({"type": "event", "event": "entity_state", "data": {
                 "entity_id": entity["id"], "position": entity["position"], "rotation": entity["rotation"]}})
         for ws, client in list(self.clients.items()):
