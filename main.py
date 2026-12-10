@@ -11,7 +11,7 @@ import numpy as np
 import pygame
 from pygame.locals import DOUBLEBUF, OPENGL, QUIT, KEYDOWN, MOUSEBUTTONDOWN, MOUSEBUTTONUP, MOUSEMOTION
 from OpenGL.GL import *
-from OpenGL.GLU import gluPerspective, gluLookAt, gluSphere
+from OpenGL.GLU import gluPerspective, gluLookAt, gluSphere, gluNewQuadric, gluDeleteQuadric
 
 
 APP_TITLE = "Dungeon Master Studio"
@@ -162,6 +162,8 @@ class Studio:
         glFogf(GL_FOG_DENSITY, 0.0035)
         glHint(GL_PERSPECTIVE_CORRECTION_HINT, GL_NICEST)
         glEnable(GL_LIGHTING)
+        glEnable(GL_COLOR_MATERIAL)
+        glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE)
         glEnable(GL_LIGHT0)
         glLightfv(GL_LIGHT0, GL_POSITION, [0.35, 1.0, 0.25, 0.0])
         glLightfv(GL_LIGHT0, GL_DIFFUSE, [0.95, 0.92, 0.82, 1.0])
@@ -218,6 +220,7 @@ class Studio:
             glColor3f(*color)
             quad = gluNewQuadric()
             gluSphere(quad, 0.72 if entity.kind != "Training Dummy" else 0.55, 16, 12)
+            gluDeleteQuadric(quad)
             glPopMatrix()
 
     def _draw_ui(self):
