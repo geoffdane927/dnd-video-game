@@ -613,7 +613,7 @@ class Studio:
             elif kind == "error":
                 self.status = "Server error: " + message.get("message", "unknown error")
             elif kind == "terrain_chunks":
-                self.terrain_chunks.update(message.get("chunks", {}))
+                self.terrain_chunks.update({key: value for key, value in message.get("chunks", {}).items() if key != "0,0"})
                 self.status = f"Loaded {len(message.get('chunks', {}))} terrain chunks."
             elif kind == "event":
                 event = message.get("event")
