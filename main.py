@@ -286,21 +286,61 @@ class Studio:
         surface.blit(font.render(text, True, color), (x, y))
 
     def _ray_ground(self, mx: int, my: int):
-        # Camera ray intersected with the editor's y=0 reference plane.
+        # March the view ray against the actual heightmap, rather than a flat y=0 plane.
         nx = (2.0 * mx / WIDTH - 1.0) * math.tan(math.radians(68.0) / 2.0) * WIDTH / HEIGHT
         ny = (1.0 - 2.0 * my / HEIGHT) * math.tan(math.radians(68.0) / 2.0)
         forward = self.camera.forward()
         right = self.camera.right()
         up = np.cross(right, forward)
         direction = forward + nx * right + ny * up
-        direction /= np.linalg.norm(direction)
-        if abs(direction[1]) < 1e-5: return None
-        t = -self.camera.position[1] / direction[1]
-        if t <= 0: return None
-        point = self.camera.position + direction * t
+        direction /= max(float(np.linalg.norm(direction)), 1e-8)
         half = (GRID_SIZE - 1) * GRID_SPACING * 0.5
-        if abs(point[0]) > half or abs(point[2]) > half: return None
-        return point
+
+        def terrain_height(wx: float, wz: float):
+            gx = (wx + half) / GRID_SPACING
+            gz = (wz + half) / GRID_SPACING
+            if gx < 0 or gz < 0 or gx > GRID_SIZE - 1 or gz > GRID_SIZE - 1:
+                return None
+            x0, z0 = min(int(gx), GRID_SIZE - 2), min(int(gz), GRID_SIZE - 2)
+            tx, tz = gx - x0, gz - z0
+            h00 = float(self.world.heights[z0, x0])
+            h10 = float(self.world.heights[z0, x0 + 1])
+            h01 = float(self.world.heights[z0 + 1, x0])
+            h11 = float(self.world.heights[z0 + 1, x0 + 1])
+            return ((1 - tx) * (1 - tz) * h00 + tx * (1 - tz) * h10
+                    + (1 - tx) * tz * h01 + tx * tz * h11)
+
+        # A one-metre step is fine for this low-resolution sculpting grid. Once a
+        # crossing is found, binary-search it to return a stable brush location.
+        previous_t = 0.0
+        previous_delta = None
+        max_distance = 1800.0
+        steps = int(max_distance / 1.0)
+        for step_index in range(1, steps + 1):
+            t = float(step_index)
+            point = self.camera.position + direction * t
+            if abs(float(point[0])) > half or abs(float(point[2])) > half:
+                continue
+            height = terrain_height(float(point[0]), float(point[2]))
+            if height is None:
+                continue
+            delta = float(point[1]) - height
+            if previous_delta is not None and previous_delta > 0.0 and delta <= 0.0:
+                low, high = previous_t, t
+                for _ in range(14):
+                    mid = (low + high) * 0.5
+                    sample = self.camera.position + direction * mid
+                    sample_height = terrain_height(float(sample[0]), float(sample[2]))
+                    if sample_height is not None and float(sample[1]) > sample_height:
+                        low = mid
+                    else:
+                        high = mid
+                hit = self.camera.position + direction * high
+                hit[1] = terrain_height(float(hit[0]), float(hit[2]))
+                return hit
+            previous_t = t
+            previous_delta = delta
+        return None
 
     def _sculpt(self, mx: int, my: int):
         hit = self._ray_ground(mx, my)
