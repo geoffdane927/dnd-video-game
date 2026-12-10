@@ -22,21 +22,21 @@ TICK_RATE = 10
 MAX_MESSAGE_BYTES = 256 * 1024
 
 CREATURES = {
-    "goblin": {"name": "Goblin", "max_health": 24, "speed": 3.2, "team": "hostile", "damage": 4, "aggro": 14},
-    "guard": {"name": "Town Guard", "max_health": 65, "speed": 2.5, "team": "friendly", "damage": 8, "aggro": 0},
-    "wolf": {"name": "Dire Wolf", "max_health": 42, "speed": 5.0, "team": "hostile", "damage": 7, "aggro": 18},
-    "skeleton": {"name": "Skeleton", "max_health": 35, "speed": 2.7, "team": "hostile", "damage": 6, "aggro": 12},
-    "dummy": {"name": "Training Dummy", "max_health": 1000, "speed": 0, "team": "neutral", "damage": 0, "aggro": 0},
+    "goblin": {"name": "Goblin", "max_health": 24, "speed": 3.2, "team": "hostile", "damage": 4, "aggro": 14, "visual": {"model_id": "goblin", "animation_set": "humanoid", "color": "#78a85b", "scale": 0.9}},
+    "guard": {"name": "Town Guard", "max_health": 65, "speed": 2.5, "team": "friendly", "damage": 8, "aggro": 0, "visual": {"model_id": "town_guard", "animation_set": "armored_humanoid", "color": "#6d8fc4", "scale": 1.0}},
+    "wolf": {"name": "Dire Wolf", "max_health": 42, "speed": 5.0, "team": "hostile", "damage": 7, "aggro": 18, "visual": {"model_id": "dire_wolf", "animation_set": "quadruped", "color": "#8b8174", "scale": 1.1}},
+    "skeleton": {"name": "Skeleton", "max_health": 35, "speed": 2.7, "team": "hostile", "damage": 6, "aggro": 12, "visual": {"model_id": "skeleton", "animation_set": "humanoid", "color": "#d8d2bc", "scale": 1.0}},
+    "dummy": {"name": "Training Dummy", "max_health": 1000, "speed": 0, "team": "neutral", "damage": 0, "aggro": 0, "visual": {"model_id": "training_dummy", "animation_set": "static", "color": "#95643e", "scale": 1.0}},
 }
 ITEMS = {
-    "iron_sword": {"name": "Iron Sword", "type": "weapon", "damage": 12, "range": 2.4},
-    "wooden_staff": {"name": "Wooden Staff", "type": "weapon", "damage": 6, "range": 2.0},
-    "health_potion": {"name": "Health Potion", "type": "consumable", "heal": 30},
+    "iron_sword": {"name": "Iron Sword", "type": "weapon", "damage": 12, "range": 2.4, "visual": {"model_id": "iron_sword", "icon_id": "iron_sword_icon", "color": "#b8c0ca", "scale": 1.0}},
+    "wooden_staff": {"name": "Wooden Staff", "type": "weapon", "damage": 6, "range": 2.0, "visual": {"model_id": "wooden_staff", "icon_id": "wooden_staff_icon", "color": "#9b7448", "scale": 1.0}},
+    "health_potion": {"name": "Health Potion", "type": "consumable", "heal": 30, "visual": {"model_id": "health_potion", "icon_id": "health_potion_icon", "color": "#d94c61", "scale": 1.0}},
 }
 SPELLS = {
-    "fire_bolt": {"name": "Fire Bolt", "type": "projectile", "damage": 18, "range": 24, "cooldown": 2.0},
-    "heal": {"name": "Heal", "type": "healing", "heal": 22, "range": 12, "cooldown": 4.0},
-    "frost_nova": {"name": "Frost Nova", "type": "area", "damage": 10, "range": 6, "cooldown": 6.0},
+    "fire_bolt": {"name": "Fire Bolt", "type": "projectile", "damage": 18, "range": 24, "cooldown": 2.0, "visual": {"effect_id": "fire_bolt", "particle_style": "flame", "color": "#ff7138"}},
+    "heal": {"name": "Heal", "type": "healing", "heal": 22, "range": 12, "cooldown": 4.0, "visual": {"effect_id": "healing_burst", "particle_style": "glow", "color": "#6fe59a"}},
+    "frost_nova": {"name": "Frost Nova", "type": "area", "damage": 10, "range": 6, "cooldown": 6.0, "visual": {"effect_id": "frost_nova", "particle_style": "ice_shards", "color": "#73d8ff"}},
 }
 
 
