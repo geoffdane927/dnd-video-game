@@ -27,17 +27,20 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.world_path = Path(self.tempdir.name) / "world.json"
         self.path_patch = patch.object(server, "WORLD_PATH", self.world_path)
         self.path_patch.start()
+        self.token_patch = patch.object(server, "DM_TOKEN", "test-only-secret")
+        self.token_patch.start()
         self.session = server.Session()
         self.dm = FakeSocket()
         self.player = FakeSocket()
         await self.session.handle(self.dm, json.dumps({
-            "type": "hello", "role": "dm", "name": "Test DM", "token": server.DM_TOKEN
+            "type": "hello", "role": "dm", "name": "Test DM", "token": "test-only-secret"
         }))
         await self.session.handle(self.player, json.dumps({
             "type": "hello", "role": "player", "name": "Test Player"
         }))
 
     async def asyncTearDown(self):
+        self.token_patch.stop()
         self.path_patch.stop()
         self.tempdir.cleanup()
 
