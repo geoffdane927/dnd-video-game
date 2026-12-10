@@ -754,6 +754,8 @@ class Studio:
                 self.status = "Network: " + message.get("message", "connection lost")
             elif kind == "error":
                 self.status = "Server error: " + message.get("message", "unknown error")
+            elif kind == "ack" and message.get("saved"):
+                self.status = "Authoritative server campaign saved."
             elif kind == "terrain_chunks":
                 self.terrain_chunks.update({key: value for key, value in message.get("chunks", {}).items() if key != "0,0"})
                 self.requested_chunks.difference_update(message.get("chunks", {}).keys())
@@ -957,9 +959,12 @@ class Studio:
                     elif event.key == pygame.K_y and event.mod & pygame.KMOD_CTRL:
                         self._redo()
                     elif event.key == pygame.K_F5:
-                        self.world.save(SAVE_FILE)
-                        if self.net and self.net.connected.is_set(): self.net.send({"type": "save_world"})
-                        self.status = f"Saved {SAVE_FILE}"
+                        if self.net and self.net.connected.is_set():
+                            self.net.send({"type": "save_world"})
+                            self.status = "Saving authoritative server campaign..."
+                        else:
+                            self.world.save(SAVE_FILE)
+                            self.status = f"Saved offline campaign: {SAVE_FILE}"
                     elif event.key == pygame.K_F9:
                         if self.net and self.net.connected.is_set():
                             self.net.send({"type": "request_snapshot"})
