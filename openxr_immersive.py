@@ -353,7 +353,7 @@ void main() { out_color = vec4(color, 1.0); }
                 (actions["use_item"],"/user/hand/left/input/trigger/click"),
                 (actions["fire_spell"],"/user/hand/right/input/thumbstick/click"),
                 (actions["heal_spell"],"/user/hand/left/input/thumbstick/click"),
-                (actions["respawn"],"/user/hand/right/input/grip/click"),
+                (actions["respawn"],"/user/hand/right/input/a/click"),
             ],
             "/interaction_profiles/valve/index_controller": [
                 (pose_action,"/user/hand/left/input/grip/pose"),
@@ -371,7 +371,7 @@ void main() { out_color = vec4(color, 1.0); }
                 (move_action,"/user/hand/left/input/trackpad"),
                 (actions["attack"],"/user/hand/right/input/trigger/click"),
                 (actions["use_item"],"/user/hand/left/input/trigger/click"),
-                (actions["respawn"],"/user/hand/right/input/grip/click"),
+                (actions["respawn"],"/user/hand/right/input/menu/click"),
             ],
         }
         for profile, entries in profiles.items():
