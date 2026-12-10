@@ -314,7 +314,7 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         await self.session.handle(self.dm, json.dumps({"type":"give_item","entity_id":1,"item_id":"iron_sword"}))
         await self.session.handle(self.dm, json.dumps({"type":"set_player_entity","player_id":player_id,"entity_id":1}))
         target=self.session.entity(2)
-        target["blocking_until"]=server.time.monotonic()+2
+        target["incoming_attack_until"]=server.time.monotonic()+2
         await self.session.handle(self.player,json.dumps({"type":"player_attack","target_id":2,"item_id":"iron_sword"}))
         self.assertEqual(target["health"],21.6)
 
@@ -324,7 +324,7 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         await self.session.handle(self.dm, json.dumps({"type":"equip_item","entity_id":1,"item_id":"iron_sword"}))
         player_id=self.session.clients[self.player]["id"]
         self.session.world["players"][player_id]["position"]=[1.5,0,0]
-        self.session.world["entities"]["1"]["last_hit_time"]=server.time.monotonic()
+        self.session.world["entities"]["1"]["last_hit_time"]=server.time.monotonic()\n        self.session.world["entities"]["1"]["health"]=15
         before=list(self.session.world["entities"]["1"]["position"])
         await self.session.ai_tick()
         entity=self.session.world["entities"]["1"]
@@ -352,7 +352,7 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         enemy=self.session.world["entities"]["1"]
         enemy["health"]=5
         await self.session.ai_tick()
-        self.assertGreater(enemy["position"][0],0)
+        self.assertGreater(server.distance(enemy["position"],[2.0,0,0]),2.0)
         self.assertTrue(any(m.get("type")=="event" and m.get("event")=="combat_action"
                             and m["data"].get("action")=="retreat" for m in self.dm.messages))
 
