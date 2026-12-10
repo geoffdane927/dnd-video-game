@@ -709,6 +709,8 @@ class Studio:
                         values = np.asarray(chunk["heights"], dtype=np.float32)
                         values[z:z + patch.shape[0], x:x + patch.shape[1]] = patch
                         chunk["heights"] = values.tolist()
+                    else:
+                        self.last_chunk_center = None
                 elif event == "possession_changed":
                     entity = next((e for e in self.world.entities if e.id == int(data["entity_id"])), None)
                     if entity:
