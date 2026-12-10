@@ -89,6 +89,10 @@ class Session:
                 int(saved.get("next_entity_id", 1)),
                 max((int(k) for k in self.world["entities"]), default=0) + 1,
             )
+            saved_definitions = saved.get("definitions", {})
+            for category in ("creatures", "items", "spells"):
+                if isinstance(saved_definitions.get(category), dict):
+                    self.world["definitions"][category].update(saved_definitions[category])
             self.world["revision"] = int(saved.get("revision", 0))
         except (ValueError, TypeError, KeyError, OSError) as exc:
             print(f"World load warning: {exc}")
@@ -101,6 +105,7 @@ class Session:
             "terrain": self.world["terrain"],
             "entities": list(self.world["entities"].values()),
             "next_entity_id": self.world["next_entity_id"],
+            "definitions": self.world["definitions"],
         }
         temp = WORLD_PATH.with_suffix(".tmp")
         temp.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
