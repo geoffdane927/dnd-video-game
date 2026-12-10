@@ -203,7 +203,7 @@ class Session:
         if kind == "request_snapshot":
             await self.send(ws, {"type": "snapshot", "revision": self.world["revision"], "world": self.world})
             return
-        if role != "dm":
+        if role != "dm" and kind not in ("cast_spell", "player_attack", "use_item"):
             raise ValueError("This action requires Dungeon Master permission")
 
         if kind == "spawn":
@@ -321,8 +321,58 @@ class Session:
                 raise ValueError("Unknown item_id")
             entity["inventory"].append(item_id)
             await self.emit("inventory_changed", {"entity_id": entity["id"], "inventory": entity["inventory"]})
+        elif kind == "player_attack":
+            if role != "player":
+                raise ValueError("player_attack is a player-only action")
+            player = self.world["players"][client["id"]]
+            if player.get("entity_id") is None:
+                raise ValueError("DM must assign a character before attacking")
+            attacker = self.entity(player["entity_id"])
+            target = self.entity(msg.get("target_id"))
+            item_id = str(msg.get("item_id", ""))
+            item = self.world["definitions"]["items"].get(item_id)
+            if item_id not in attacker["inventory"] or not item or item.get("type") != "weapon":
+                raise ValueError("You do not have that weapon")
+            if not target.get("alive", True):
+                raise ValueError("Target is already defeated")
+            if distance(attacker["position"], target["position"]) > float(item.get("range", 2.0)):
+                raise ValueError("Target is out of weapon range")
+            attack_key = f"player:{attacker['id']}:{target['id']}"
+            now = time.monotonic()
+            if now - self.last_attack.get(attack_key, 0.0) < 0.55:
+                raise ValueError("Attack is on cooldown")
+            self.last_attack[attack_key] = now
+            damage = max(0.0, min(10000.0, float(item.get("damage", 0))))
+            target["health"] = max(0.0, target["health"] - damage)
+            target["alive"] = target["health"] > 0
+            await self.emit("entity_damaged", {"entity_id": target["id"], "amount": damage,
+                                               "health": target["health"], "alive": target["alive"]})
+            await self.emit("player_attack", {"attacker_id": attacker["id"], "target_id": target["id"],
+                                              "item_id": item_id, "damage": damage})
+        elif kind == "use_item":
+            if role != "player":
+                raise ValueError("use_item is a player-only action")
+            player = self.world["players"][client["id"]]
+            if player.get("entity_id") is None:
+                raise ValueError("DM must assign a character before using items")
+            user = self.entity(player["entity_id"])
+            item_id = str(msg.get("item_id", ""))
+            item = self.world["definitions"]["items"].get(item_id)
+            if item_id not in user["inventory"] or not item:
+                raise ValueError("You do not have that item")
+            if float(item.get("heal", 0)) <= 0:
+                raise ValueError("This item has no usable effect")
+            user["health"] = min(user["max_health"], user["health"] + float(item["heal"]))
+            user["inventory"].remove(item_id)
+            await self.emit("entity_healed", {"entity_id": user["id"], "amount": item["heal"],
+                                              "health": user["health"]})
+            await self.emit("inventory_changed", {"entity_id": user["id"], "inventory": user["inventory"]})
         elif kind == "cast_spell":
             caster = self.entity(msg.get("caster_id"))
+            if role == "player":
+                player = self.world["players"][client["id"]]
+                if player.get("entity_id") != caster["id"]:
+                    raise ValueError("Players may only cast spells as their assigned character")
             spell_id = str(msg.get("spell_id", ""))
             spell = self.world["definitions"]["spells"].get(spell_id)
             if not spell:
@@ -336,14 +386,23 @@ class Session:
             if target and distance(caster["position"], target["position"]) > spell["range"]:
                 raise ValueError("Target is out of spell range")
             self.last_spell[key] = now
-            if target and spell["damage"]:
-                target["health"] = max(0.0, target["health"] - spell["damage"])
-                target["alive"] = target["health"] > 0
-                await self.emit("entity_damaged", {"entity_id": target["id"], "amount": spell["damage"], "health": target["health"], "alive": target["alive"]})
-            if target and spell["heal"]:
-                target["health"] = min(target["max_health"], target["health"] + spell["heal"])
-                await self.emit("entity_healed", {"entity_id": target["id"], "amount": spell["heal"], "health": target["health"]})
-            await self.emit("spell_cast", {"caster_id": caster["id"], "target_id": target_id, "spell_id": spell_id, "origin": caster["position"]})
+            targets = [target] if target else []
+            if target is None and spell.get("type") == "area":
+                targets = [e for e in self.world["entities"].values()
+                           if e["id"] != caster["id"] and distance(caster["position"], e["position"]) <= spell["range"]]
+            for affected in targets:
+                if spell["damage"]:
+                    affected["health"] = max(0.0, affected["health"] - spell["damage"])
+                    affected["alive"] = affected["health"] > 0
+                    await self.emit("entity_damaged", {"entity_id": affected["id"], "amount": spell["damage"],
+                                                       "health": affected["health"], "alive": affected["alive"]})
+                if spell["heal"]:
+                    affected["health"] = min(affected["max_health"], affected["health"] + spell["heal"])
+                    await self.emit("entity_healed", {"entity_id": affected["id"], "amount": spell["heal"],
+                                                      "health": affected["health"]})
+            await self.emit("spell_cast", {"caster_id": caster["id"], "target_id": target_id,
+                                           "spell_id": spell_id, "origin": caster["position"],
+                                           "affected_ids": [e["id"] for e in targets]})
         elif kind == "save_world":
             self.save()
             await self.send(ws, {"type": "ack", "request_id": msg.get("request_id"), "saved": True})
