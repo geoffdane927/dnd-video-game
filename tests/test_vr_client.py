@@ -93,6 +93,22 @@ class WorldStateTests(unittest.TestCase):
         connection._discard_pending_messages()
         self.assertTrue(connection.outgoing.empty())
 
+    def test_immersive_camera_orientation_inherits_character_world_heading(self):
+        class Quaternion:
+            def __init__(self):
+                self.x = self.y = self.z = self.w = 0.0
+        class FakeXR:
+            Quaternionf = Quaternion
+
+        client = OpenXRImmersiveClient.__new__(OpenXRImmersiveClient)
+        client.head_origin_yaw = 0.0
+        client.base_yaw = math.pi / 2.0
+        orientation = Quaternion()
+        orientation.w = 1.0
+        world = client._world_orientation(orientation, FakeXR)
+        self.assertAlmostEqual(world.y, -math.sqrt(0.5), places=6)
+        self.assertAlmostEqual(world.w, math.sqrt(0.5), places=6)
+
     def test_immersive_roomscale_offsets_follow_calibrated_heading(self):
         client = OpenXRImmersiveClient.__new__(OpenXRImmersiveClient)
         client.base_yaw = math.pi / 2.0
