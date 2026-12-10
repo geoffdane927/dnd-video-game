@@ -110,6 +110,28 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(entity["position"], [4.0, 0.0, 5.0])
         self.assertEqual(entity["rotation"], [0.0, 1.5, 0.0])
 
+    async def test_despawn_clears_player_assignment_and_possession(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "guard", "position": [0, 0, 0]
+        }))
+        player_id = self.session.clients[self.player]["id"]
+        await self.session.handle(self.dm, json.dumps({
+            "type": "set_player_entity", "player_id": player_id, "entity_id": 1
+        }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "possess", "entity_id": 1
+        }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "despawn", "entity_id": 1
+        }))
+        self.assertIsNone(self.session.world["players"][player_id]["entity_id"])
+        self.assertIsNone(self.session.clients[self.dm]["entity_id"])
+        self.assertNotIn("1", self.session.world["entities"])
+        updates = [m for m in self.dm.messages if m.get("type") == "event"
+                   and m.get("event") == "player_updated"]
+        self.assertTrue(updates)
+        self.assertIsNone(updates[-1]["data"]["player"]["entity_id"])
+
     async def test_player_attack_uses_server_inventory_and_range(self):
         await self.session.handle(self.dm, json.dumps({
             "type": "spawn", "creature_id": "guard", "position": [0, 0, 0]
