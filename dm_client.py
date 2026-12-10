@@ -23,7 +23,7 @@ async def main() -> None:
         print("Commands: spawn <creature_id> <x> <y> <z> | ai <id> <mode> | possess <id> | release |")
         print("          move <id> <x> <y> <z> | damage <id> <amount> | despawn <id> | give <id> <item> |")
         print("          cast <caster_id> <spell_id> [target_id] | define-creature <id> <name> <health> <speed> <team> <damage> <aggro> |")
-        print("          define-item <id> <name> <type> <damage> <heal> <range> | define-spell <id> <name> <type> <damage> <heal> <range> <cooldown> | save | snapshot | quit")
+        print("          define-item <id> <name> <type> <damage> <heal> <range> | define-spell <id> <name> <type> <damage> <heal> <range> <cooldown> | save | snapshot | assign <player_id> <entity_id|none> | quit")
         async def reader():
             async for raw in ws:
                 msg = json.loads(raw)
@@ -72,6 +72,9 @@ async def main() -> None:
                         msg = {"type": "define_spell", "definition_id": a[0],
                                "definition": {"name": a[1], "type": a[2], "damage": float(a[3]),
                                               "heal": float(a[4]), "range": float(a[5]), "cooldown": float(a[6])}}
+                    elif cmd == "assign" and len(a) == 2:
+                        msg = {"type": "set_player_entity", "player_id": a[0],
+                               "entity_id": None if a[1].lower() == "none" else int(a[1])}
                     elif cmd == "save":
                         msg = {"type": "save_world", "request_id": str(uuid.uuid4())}
                     elif cmd == "snapshot":
