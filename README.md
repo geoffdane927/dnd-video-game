@@ -47,6 +47,16 @@ python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 \`\`\`
 
+## Quick start on Windows
+
+After installing dependencies and activating `.venv`, run:
+
+```powershell
+.\start_windows.ps1
+```
+
+This starts the server in a separate PowerShell process, generates a temporary DM token, and launches the live-connected graphical editor. Keep the server window open while using the editor or VR clients. The server binds to the LAN interface on port 8765; only allow it through Windows Firewall on a private network.
+
 ## Run the Dungeon Master editor
 
 \`\`\`bash
