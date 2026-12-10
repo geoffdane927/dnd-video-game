@@ -16,7 +16,7 @@ from websockets.server import WebSocketServerProtocol
 
 HOST = os.getenv("DND_HOST", "0.0.0.0")
 PORT = int(os.getenv("DND_PORT", "8765"))
-DM_TOKEN = os.getenv("DND_DM_TOKEN", "change-this-dm-token")
+DM_TOKEN = os.getenv("DND_DM_TOKEN", "")
 WORLD_PATH = Path(os.getenv("DND_WORLD", "worlds/server_world.json"))
 TICK_RATE = 10
 MAX_MESSAGE_BYTES = 256 * 1024
@@ -149,7 +149,7 @@ class Session:
             role = msg.get("role", "player")
             if role not in ("dm", "player"):
                 raise ValueError("role must be dm or player")
-            if role == "dm" and msg.get("token") != DM_TOKEN:
+            if role == "dm" and (not DM_TOKEN or msg.get("token") != DM_TOKEN):
                 await self.send(ws, {"type": "error", "code": "AUTH_FAILED", "message": "Invalid DM token"})
                 await ws.close(code=4401, reason="Invalid DM token")
                 return
@@ -393,9 +393,11 @@ class Session:
                 await self.emit("client_left", {"client_id": client["id"], "name": client["name"]})
 
     async def run(self) -> None:
+        if not DM_TOKEN:
+            raise RuntimeError("Set DND_DM_TOKEN to a private random secret before starting the server.")
         async with websockets.serve(self.connection, HOST, PORT, max_size=MAX_MESSAGE_BYTES, ping_interval=20, ping_timeout=20):
             print(f"Dungeon Master server listening on ws://{HOST}:{PORT}")
-            print("Set DND_DM_TOKEN to a private secret before exposing this server to a network.")
+            print("Dungeon Master authentication is enabled. Keep DND_DM_TOKEN private.")
             async def ticker():
                 while True:
                     await asyncio.sleep(1 / TICK_RATE)
