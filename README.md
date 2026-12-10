@@ -177,6 +177,7 @@ Player client IDs are printed in the console when players join. Assigning an ent
 - **G** — cycle selected entity AI mode
 - **P / Shift+P** — assign selected character to a connected player / unassign
 - **N** — create an adjacent terrain chunk when connected
+- **C** — open the visual custom-content workshop
 - **Arrow keys / Page Up / Page Down** — move selected entity
 - **Esc** — release mouse capture / quit
 
