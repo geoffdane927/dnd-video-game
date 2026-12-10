@@ -23,6 +23,7 @@ class NetworkClient:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._outgoing: asyncio.Queue[dict[str, Any] | None] | None = None
         self._ws = None
+        self._async_stop: asyncio.Event | None = None
         self._stop = threading.Event()
         self.connected = threading.Event()
         self.started = False
@@ -55,10 +56,21 @@ class NetworkClient:
 
     def close(self):
         self._stop.set()
+        if self._loop and self._async_stop:
+            self._loop.call_soon_threadsafe(self._async_stop.set)
         if self._loop and self._ws:
             asyncio.run_coroutine_threadsafe(self._ws.close(), self._loop)
         if self.started:
             self._thread.join(timeout=2.0)
+
+    async def _wait_retry(self, delay: float) -> bool:
+        if self._async_stop is None:
+            return self._stop.is_set()
+        try:
+            await asyncio.wait_for(self._async_stop.wait(), timeout=delay)
+        except asyncio.TimeoutError:
+            pass
+        return self._stop.is_set()
 
     def _thread_main(self):
         asyncio.run(self._run())
@@ -66,6 +78,7 @@ class NetworkClient:
     async def _run(self):
         self._loop = asyncio.get_running_loop()
         self._outgoing = asyncio.Queue()
+        self._async_stop = asyncio.Event()
         delay = 1.0
         while not self._stop.is_set():
             try:
@@ -113,12 +126,13 @@ class NetworkClient:
                         if error:
                             raise error
                     if not self._stop.is_set():
-                        await asyncio.sleep(delay)
+                        if await self._wait_retry(delay):
+                            break
                         delay = min(delay * 2.0, 15.0)
             except Exception as exc:
                 self.connected.clear()
                 self.incoming.put({"type": "connection_status", "connected": False, "message": str(exc)})
-                if self._stop.wait(delay):
+                if await self._wait_retry(delay):
                     break
                 delay = min(delay * 2.0, 15.0)
             finally:
