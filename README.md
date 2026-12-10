@@ -109,6 +109,8 @@ python server.py
 
 The server listens on port 8765 by default. For a same-PC test use \`ws://127.0.0.1:8765\`. For a VR headset on the same Wi-Fi/LAN, use the PC's LAN IPv4 address, e.g. \`ws://192.168.1.20:8765\` (replace with the actual PC address). Allow inbound TCP 8765 in the PC firewall for a private network. Do not expose this prototype server directly to the public internet.
 
+Campaign changes are automatically written to `worlds/server_world.json` about every five seconds while the world is changing, and the server makes a final save during a normal shutdown. Use the editor's **F5** or the DM console's `save` command when you want to force an immediate save.
+
 ## Test the server without VR
 
 In a third terminal:
