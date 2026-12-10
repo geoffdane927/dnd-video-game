@@ -1,0 +1,135 @@
+# VR Client Networking Contract
+
+Protocol name: **dnd-vr/1**  
+Transport: WebSocket, UTF-8 JSON messages, one JSON object per WebSocket frame.  
+Default local address: \`ws://127.0.0.1:8765\`.  
+The Python server is authoritative: clients send intent/commands; the server validates and broadcasts the resulting state. Do not let the VR client independently decide health, damage, inventory, NPC AI, or world ownership.
+
+## Connect and authenticate
+
+Connect to the server URL, then send:
+
+\`\`\`json
+{"type":"hello","role":"player","name":"Avery"}
+\`\`\`
+
+The Dungeon Master application/server uses:
+
+\`\`\`json
+{"type":"hello","role":"dm","name":"Dungeon Master","token":"YOUR_DM_TOKEN"}
+\`\`\`
+
+The server responds with \`welcome\`, including a unique \`client_id\`, negotiated protocol version, tick rate, and initial world snapshot. Reject unsupported protocol versions. DM tokens are secrets and must never be embedded in a distributed VR build. A real deployment should use TLS (\`wss://\`) and a stronger account/session authentication service.
+
+## Message envelope
+
+Every message is a JSON object with a required string \`type\`. Server events use:
+
+\`\`\`json
+{"type":"event","event":"entity_moved","revision":42,"data":{"entity_id":7,"position":[1,0,2],"rotation":[0,0,0]}}
+\`\`\`
+
+\`revision\` increases for authoritative world changes. Apply events in order. If a revision gap is detected, send \`{"type":"request_snapshot"}\` and replace local replicated state from the returned \`snapshot\`. A server \`error\` has \`code\` and \`message\`. A command can include \`request_id\`; acknowledgements echo it when applicable.
+
+## Player messages
+
+| Type | Fields | Meaning |
+|---|---|---|
+| \`hello\` | \`role="player", name\` | Join as a player |
+| \`player_state\` | \`position:[x,y,z], rotation:[pitch,yaw,roll]\` | Send local avatar pose; send at 10–20 Hz, not every render frame |
+| \`chat\` | \`text\` | Send chat; server broadcasts a chat event |
+| \`ping\` | \`time\` | Liveness/latency probe |
+| \`request_snapshot\` | none | Request complete authoritative state |
+
+Player pose is currently a replicated transform only. The VR client should keep headset/controller tracking local and send the avatar root transform plus any future skeletal pose extension separately. Do not send raw camera images or high-rate tracking data through this gameplay channel.
+
+## Dungeon Master commands
+
+All commands below require a DM connection:
+
+| Type | Fields | Result |
+|---|---|---|
+| \`spawn\` | \`creature_id, position\` | Creates entity; broadcasts \`entity_spawned\` |
+| \`despawn\` | \`entity_id\` | Removes entity |
+| \`possess\` | \`entity_id\` | Gives DM direct control of an entity |
+| \`release\` | none | Releases currently possessed entity |
+| \`set_ai\` | \`entity_id, mode, target_id?\` | Sets AI: idle, wander, friendly, hostile, follow, hold |
+| \`move_entity\` | \`entity_id, position, rotation?\` | Teleports/sets transform |
+| \`damage\` | \`entity_id, amount\` | Applies authoritative damage |
+| \`terrain_patch\` | \`x,z,heights[][]\` | Replaces a rectangular heightmap region (max 128x128) |
+| \`define_creature\` | \`definition_id, definition\` | Adds/updates creature template |
+| \`define_item\` | \`definition_id, definition\` | Adds/updates item template |
+| \`define_spell\` | \`definition_id, definition\` | Adds/updates spell template |
+| \`give_item\` | \`entity_id, item_id\` | Adds an item to entity inventory |
+| \`cast_spell\` | \`caster_id, spell_id, target_id?\` | Casts a server-validated spell |
+| \`save_world\` | optional \`request_id\` | Saves authoritative world to disk |
+| \`set_player_entity\` | \`player_id, entity_id|null\` | Assigns a player to an entity |
+
+Example spawn:
+
+\`\`\`json
+{"type":"spawn","creature_id":"goblin","position":[4,0,8]}
+\`\`\`
+
+Example custom creature:
+
+\`\`\`json
+{"type":"define_creature","definition_id":"crystal_drake","definition":{"name":"Crystal Drake","max_health":180,"speed":4.2,"team":"hostile","damage":22,"aggro":30}}
+\`\`\`
+
+Example custom weapon:
+
+\`\`\`json
+{"type":"define_item","definition_id":"moonblade","definition":{"name":"Moonblade","type":"weapon","damage":27,"range":3.0}}
+\`\`\`
+
+Example custom spell:
+
+\`\`\`json
+{"type":"define_spell","definition_id":"chain_lightning","definition":{"name":"Chain Lightning","type":"projectile","damage":34,"range":28,"cooldown":5}}
+\`\`\`
+
+## Events the client must handle
+
+- \`player_joined\`, \`client_left\`, \`player_updated\`, \`player_state\`
+- \`chat\`
+- \`entity_spawned\`, \`entity_despawned\`, \`entity_moved\`, \`entity_state\`, \`entity_updated\`
+- \`entity_damaged\`, \`entity_healed\`
+- \`possession_changed\`
+- \`inventory_changed\`
+- \`spell_cast\`
+- \`terrain_changed\`
+- \`definition_updated\`
+
+Treat all event payloads as data, not executable code. Render an entity using its \`definition_id\` and your own local asset mapping. If an unknown definition arrives, render a fallback placeholder. Entity IDs are stable within a saved campaign; player/client IDs are session IDs.
+
+## World snapshot
+
+The snapshot contains:
+- \`world_id\`, \`revision\`
+- \`terrain.size\`, \`terrain.spacing\`, \`terrain.heights\` (row-major array; \`heights[z][x]\`)
+- \`entities\` keyed by stringified entity ID
+- \`players\` keyed by session client ID
+- \`definitions.creatures/items/spells\`
+- \`next_entity_id\`
+
+World coordinates use metres as a convention. +Y is up; +X and +Z are horizontal. Entity rotation is Euler radians \`[pitch,yaw,roll]\`. The editor's current terrain is a heightmap, so caves/overhangs are not represented yet.
+
+## Recommended VR client loop
+
+1. Open WebSocket and send \`hello\`.
+2. Wait for \`welcome\`; build local scene from snapshot.
+3. Read server events continuously on a background/network task and enqueue them for the game thread.
+4. Apply queued events to local entities/terrain on the game thread.
+5. Send player root pose at 10–20 Hz.
+6. Interpolate remote player/entity transforms between received states; never block rendering on network I/O.
+7. On disconnect, show a reconnecting state and retry with exponential backoff. After reconnect, send \`hello\` again and rebuild from the new snapshot.
+8. On revision gaps, request a fresh snapshot.
+
+## Important implementation notes
+
+- This first protocol release is suitable for a LAN prototype, not a public internet launch.
+- Use \`wss://\` with TLS, proper per-user authentication, rate limits, input validation, and server hosting/firewall configuration before internet exposure.
+- The current server implements simple server-side wander/hostile/follow movement at 10 Hz. It is intentionally not a sophisticated behavior-tree AI.
+- Current terrain replication is a heightmap patch. A future chunk protocol can add chunk IDs, LODs, material layers, and compressed binary payloads without changing the basic authoritative-server model.
+- Skeletal animation, physics replication, collision queries, hit validation, voice chat, matchmaking, and account persistence are extension points, not implemented features in this initial network milestone.
