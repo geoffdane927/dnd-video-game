@@ -91,6 +91,21 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reloaded.world["entities"]["1"]["definition_id"], "wolf")
         self.assertIn("crystal_drake", reloaded.world["definitions"]["creatures"])
 
+    async def test_assigned_player_entity_follows_player_pose(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "guard", "position": [0, 0, 0]
+        }))
+        player_id = self.session.clients[self.player]["id"]
+        await self.session.handle(self.dm, json.dumps({
+            "type": "set_player_entity", "player_id": player_id, "entity_id": 1
+        }))
+        await self.session.handle(self.player, json.dumps({
+            "type": "player_state", "position": [5, 0, 7], "rotation": [0, 1.5, 0]
+        }))
+        entity = self.session.world["entities"]["1"]
+        self.assertEqual(entity["position"], [5.0, 0.0, 7.0])
+        self.assertEqual(entity["rotation"], [0.0, 1.5, 0.0])
+
     async def test_hostile_ai_attacks_player_in_range(self):
         await self.session.handle(self.dm, json.dumps({
             "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
