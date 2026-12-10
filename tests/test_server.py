@@ -285,6 +285,7 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         await self.session.handle(self.dm, json.dumps({"type":"equip_item","entity_id":1,"item_id":"iron_sword"}))
         player_id=self.session.clients[self.player]["id"]
         self.session.world["players"][player_id]["position"]=[1.5,0,0]
+        self.session.world["entities"]["1"]["incoming_attack_until"]=server.time.monotonic()+2
         self.session.last_attack[ f"npc:1:{player_id}:iron_sword" ] = server.time.monotonic()-5
         await self.session.ai_tick()
         actions=[m["data"]["action"] for m in self.dm.messages if m.get("type")=="event" and m.get("event")=="combat_action"]
@@ -314,7 +315,7 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         await self.session.handle(self.dm, json.dumps({"type":"give_item","entity_id":1,"item_id":"iron_sword"}))
         await self.session.handle(self.dm, json.dumps({"type":"set_player_entity","player_id":player_id,"entity_id":1}))
         target=self.session.entity(2)
-        target["incoming_attack_until"]=server.time.monotonic()+2
+        target["blocking_until"]=server.time.monotonic()+2
         await self.session.handle(self.player,json.dumps({"type":"player_attack","target_id":2,"item_id":"iron_sword"}))
         self.assertEqual(target["health"],21.6)
 
