@@ -324,6 +324,7 @@ class VRPreview:
         self.last_pose_send = 0.0
         self.last_frame = time.monotonic()
         self.terrain_lists: dict[str, int] = {}
+        self.requested_chunks: set[str] = set()
         self.quadric = None
         self.connection.start()
         self._setup_gl()
@@ -387,6 +388,7 @@ class VRPreview:
                     self.running = False
                     continue
                 self.world.client_id = message.get("client_id")
+                self.requested_chunks.clear()
                 self.world.load_snapshot(message.get("world", {}), self.world.client_id)
                 self.position = list(self.world.player.get("position", [0, 0, 0]))
                 self.yaw = float(self.world.player.get("rotation", [0, 0, 0])[1])
@@ -407,10 +409,15 @@ class VRPreview:
                     continue
                 if event in ("terrain_chunk_created", "terrain_chunk_changed", "terrain_changed"):
                     self._rebuild_terrain()
-                if event == "player_state_corrected":
+                if event == "terrain_chunk_changed" and message.get("data", {}).get("key") not in self.world.chunks:
+                    data = message.get("data", {})
+                    self.connection.send({"type": "request_chunks", "chunks": [[data.get("chunk_x", 0), data.get("chunk_z", 0)]]})
+                if event in ("player_state_corrected", "player_respawned"):
                     self.position = list(self.world.player.get("position", self.position))
             elif kind == "terrain_chunks":
-                self.world.chunks.update(message.get("chunks", {}))
+                received = message.get("chunks", {})
+                self.world.chunks.update(received)
+                self.requested_chunks.difference_update(received.keys())
                 self._rebuild_terrain()
             elif kind == "connection_status":
                 self.world.connected = bool(message.get("connected"))
@@ -426,13 +433,14 @@ class VRPreview:
         for dx in range(-1, 2):
             for dz in range(-1, 2):
                 key = f"{cx+dx},{cz+dz}"
-                if key in available and key not in self.world.chunks:
+                if key in available and key not in self.world.chunks and key not in self.requested_chunks:
                     needed.append([cx+dx, cz+dz])
+                    self.requested_chunks.add(key)
         if needed:
             self.connection.send({"type": "request_chunks", "chunks": needed})
 
     def _movement(self, dt: float, keys):
-        speed = 4.5 * (2.0 if keys[pygame.K_LSHIFT] else 1.0)
+        speed = 7.6 if keys[pygame.K_LSHIFT] else 4.5
         forward = (1.0 if keys[pygame.K_w] else 0.0) - (1.0 if keys[pygame.K_s] else 0.0)
         strafe = (1.0 if keys[pygame.K_d] else 0.0) - (1.0 if keys[pygame.K_a] else 0.0)
         length = math.hypot(forward, strafe)
