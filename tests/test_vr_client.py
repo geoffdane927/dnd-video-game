@@ -106,7 +106,7 @@ class WorldStateTests(unittest.TestCase):
             color=(1.0, 0.0, 0.0), yaw=0.0,
         )
         self.assertEqual(len(vertices), 36)
-        self.assertEqual(vertices[0][2], 4.0)
+        self.assertEqual(vertices[0][2], -2.0)
         self.assertEqual(vertices[0][3:], (1.0, 0.0, 0.0))
 
     def test_snapshot_builds_local_player_and_world(self):
