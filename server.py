@@ -242,6 +242,9 @@ class Session:
             if not definition:
                 raise ValueError("Unknown creature_id")
             pos = vec3(msg.get("position"))
+            ground = self.terrain_height(pos[0], pos[2])
+            if ground is not None:
+                pos[1] = ground
             eid = self.world["next_entity_id"]
             self.world["next_entity_id"] += 1
             entity = {"id": eid, "definition_id": creature_id, "name": definition["name"],
@@ -282,6 +285,7 @@ class Session:
         elif kind == "move_entity":
             entity = self.entity(msg.get("entity_id"))
             entity["position"] = vec3(msg.get("position"))
+            self.snap_entity_to_ground(entity)
             entity["rotation"] = vec3(msg.get("rotation", entity.get("rotation", [0, 0, 0])), "rotation")
             await self.emit("entity_moved", {"entity_id": entity["id"], "position": entity["position"], "rotation": entity["rotation"]})
         elif kind == "damage":
@@ -502,9 +506,82 @@ class Session:
         else:
             raise ValueError(f"Unknown message type: {kind}")
 
+    def terrain_height(self, world_x: float, world_z: float):
+        terrain = self.world["terrain"]
+        size = int(terrain.get("size", 65))
+        spacing = float(terrain.get("spacing", 2.0))
+        half = (size - 1) * spacing * 0.5
+        chunk_width = (size - 1) * spacing
+        chunk_x = math.floor((world_x + half) / chunk_width)
+        chunk_z = math.floor((world_z + half) / chunk_width)
+        key = f"{chunk_x},{chunk_z}"
+        chunk = terrain.get("chunks", {}).get(key)
+        heights = chunk.get("heights") if chunk else (terrain.get("heights") if key == "0,0" else None)
+        if not isinstance(heights, list) or len(heights) != size:
+            return None
+        origin_x = -half + chunk_x * chunk_width
+        origin_z = -half + chunk_z * chunk_width
+        gx = (world_x - origin_x) / spacing
+        gz = (world_z - origin_z) / spacing
+        if gx < 0 or gz < 0 or gx > size - 1 or gz > size - 1:
+            return None
+        x0, z0 = min(int(gx), size - 2), min(int(gz), size - 2)
+        tx, tz = gx - x0, gz - z0
+        h00, h10 = float(heights[z0][x0]), float(heights[z0][x0 + 1])
+        h01, h11 = float(heights[z0 + 1][x0]), float(heights[z0 + 1][x0 + 1])
+        return ((1 - tx) * (1 - tz) * h00 + tx * (1 - tz) * h10
+                + (1 - tx) * tz * h01 + tx * tz * h11)
+
+    def snap_entity_to_ground(self, entity: dict[str, Any]) -> None:
+        height = self.terrain_height(entity["position"][0], entity["position"][2])
+        if height is not None:
+            entity["position"][1] = height
+
+    def resolve_entity_collisions(self) -> list[int]:
+        entities = [e for e in self.world["entities"].values() if e.get("alive", True)]
+        buckets: dict[tuple[int, int], list[dict[str, Any]]] = {}
+        cell_size = 1.2
+        for entity in entities:
+            x, z = entity["position"][0], entity["position"][2]
+            key = (math.floor(x / cell_size), math.floor(z / cell_size))
+            buckets.setdefault(key, []).append(entity)
+        changed = set()
+        for key, group in buckets.items():
+            nearby = []
+            for dx in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    nearby.extend(buckets.get((key[0] + dx, key[1] + dz), []))
+            for entity in group:
+                for other in nearby:
+                    if other["id"] <= entity["id"]:
+                        continue
+                    dx = other["position"][0] - entity["position"][0]
+                    dz = other["position"][2] - entity["position"][2]
+                    distance_xz = math.hypot(dx, dz)
+                    minimum = 0.9
+                    if distance_xz >= minimum:
+                        continue
+                    if distance_xz < 1e-6:
+                        dx, dz = 0.01, 0.0
+                        distance_xz = 0.01
+                    push = (minimum - distance_xz) * 0.5
+                    nx, nz = dx / distance_xz, dz / distance_xz
+                    entity["position"][0] -= nx * push
+                    entity["position"][2] -= nz * push
+                    other["position"][0] += nx * push
+                    other["position"][2] += nz * push
+                    self.snap_entity_to_ground(entity)
+                    self.snap_entity_to_ground(other)
+                    changed.add(entity["id"])
+                    changed.add(other["id"])
+        return list(changed)
+
     async def ai_tick(self) -> None:
+        assigned_ids = {p.get("entity_id") for p in self.world["players"].values() if p.get("entity_id") is not None}
         for entity in list(self.world["entities"].values()):
-            if not entity.get("alive", True) or entity.get("possessed_by") or entity.get("ai_mode") not in ("wander", "hostile", "follow", "friendly"):
+            if (not entity.get("alive", True) or entity.get("possessed_by")
+                    or entity["id"] in assigned_ids
+                    or entity.get("ai_mode") not in ("wander", "hostile", "follow", "friendly")):
                 continue
             definition = self.world["definitions"]["creatures"].get(entity["definition_id"], {})
             speed = float(definition.get("speed", 2.0))
@@ -553,14 +630,14 @@ class Session:
             if client.get("role") == "player":
                 continue
 
-    @staticmethod
-    def _move_toward(entity: dict[str, Any], target: list[float], step: float) -> None:
+    def _move_toward(self, entity: dict[str, Any], target: list[float], step: float) -> None:
         dx, dz = target[0] - entity["position"][0], target[2] - entity["position"][2]
         length = math.hypot(dx, dz)
         if length > 0.05:
             entity["position"][0] += dx / length * min(step, length)
             entity["position"][2] += dz / length * min(step, length)
             entity["rotation"][1] = math.atan2(dx, dz)
+            self.snap_entity_to_ground(entity)
 
     async def connection(self, ws: WebSocketServerProtocol) -> None:
         try:
