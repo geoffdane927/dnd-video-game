@@ -287,6 +287,7 @@ class Session:
                 avatar = self.entity(p["entity_id"])
                 avatar["position"] = list(p["position"])
                 avatar["rotation"] = list(p["rotation"])
+                self.dirty = True
                 await self.broadcast({"type": "event", "event": "entity_state", "data": {
                     "entity_id": avatar["id"], "position": avatar["position"],
                     "rotation": avatar["rotation"], "controlled_by": client["id"]
@@ -864,6 +865,8 @@ class Session:
                     self.snap_entity_to_ground(other)
                     changed.add(entity["id"])
                     changed.add(other["id"])
+        if changed:
+            self.dirty = True
         return list(changed)
 
     async def ai_tick(self) -> None:
@@ -1150,6 +1153,7 @@ class Session:
             entity["position"][2] += dz / length * min(step, length)
             entity["rotation"][1] = math.atan2(dx, dz)
             self.snap_entity_to_ground(entity)
+            self.dirty = True
 
     async def connection(self, ws: WebSocketServerProtocol) -> None:
         try:
