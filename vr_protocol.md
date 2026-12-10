@@ -145,6 +145,6 @@ NPC movement is simulated by the server at 10 Hz. Server-controlled creatures ar
 
 - This first protocol release is suitable for a LAN prototype, not a public internet launch.
 - Use \`wss://\` with TLS, proper per-user authentication, rate limits, input validation, and server hosting/firewall configuration before internet exposure.
-- The current server implements server-side wander, friendly companion, hostile pursuit/melee, and follow movement at 10 Hz. It is intentionally not a sophisticated behavior-tree AI.
+- The current server implements server-side wander, friendly companion, hostile pursuit/melee, and follow movement at 10 Hz. Hostile NPCs can equip any owned item definition whose type is `weapon`, use its configured damage/range/cooldown, and auto-equip their highest-damage owned weapon if none is selected. DM clients can explicitly equip an owned weapon with `equip_item`. This remains a simple state-based AI, not a sophisticated behavior-tree AI.
 - Terrain now supports persistent 65x65 heightmap chunks, DM creation/patch messages, and client chunk requests. The current VR contract sends JSON height arrays; add LODs, material layers, and compressed binary payloads as performance work when the VR client is ready.
 - Skeletal animation, physics replication, collision queries, hit validation, voice chat, matchmaking, and account persistence are extension points, not implemented features in this initial network milestone.
