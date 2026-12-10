@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import tempfile
 import unittest
 from pathlib import Path
+
+import websockets
 from unittest.mock import patch
 
 import server
@@ -44,6 +47,28 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.token_patch.stop()
         self.path_patch.stop()
         self.tempdir.cleanup()
+
+    async def test_real_websocket_handshake_and_ping(self):
+        async with websockets.serve(self.session.connection, "127.0.0.1", 0,
+                                    max_size=server.MAX_MESSAGE_BYTES) as listener:
+            port = listener.sockets[0].getsockname()[1]
+            async with websockets.connect(f"ws://127.0.0.1:{port}") as ws:
+                await ws.send(json.dumps({
+                    "type": "hello", "role": "player", "name": "Network Player"
+                }))
+                welcome = json.loads(await ws.recv())
+                self.assertEqual(welcome["type"], "welcome")
+                self.assertEqual(welcome["role"], "player")
+                await ws.send(json.dumps({"type": "ping", "time": 12345}))
+                pong = None
+                for _ in range(3):
+                    message = json.loads(await asyncio.wait_for(ws.recv(), timeout=2))
+                    if message.get("type") == "pong":
+                        pong = message
+                        break
+                self.assertIsNotNone(pong)
+                self.assertEqual(pong["time"], 12345)
+                self.assertIsInstance(pong["server_time"], (int, float))
 
     async def test_hello_assigns_roles_and_snapshot(self):
         welcome = self.player.messages[0]
