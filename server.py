@@ -1234,6 +1234,8 @@ class Session:
                         await self.handle(ws, raw)
                 except (ValueError, TypeError, KeyError, json.JSONDecodeError) as exc:
                     await self.send(ws, {"type": "error", "code": "BAD_REQUEST", "message": str(exc)})
+        except websockets.ConnectionClosed:
+            pass
         finally:
             client = self.clients.pop(ws, None)
             if client:
