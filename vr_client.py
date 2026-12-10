@@ -187,6 +187,7 @@ class PlayerConnection:
         self.stop_event = threading.Event()
         self.connected = threading.Event()
         self.thread = threading.Thread(target=self._thread_main, daemon=True)
+        self.websocket = None
 
     def start(self):
         self.thread.start()
@@ -206,8 +207,8 @@ class PlayerConnection:
 
     def close(self):
         self.stop_event.set()
-        if self.loop:
-            self.loop.call_soon_threadsafe(lambda: None)
+        if self.loop and self.websocket:
+            asyncio.run_coroutine_threadsafe(self.websocket.close(), self.loop)
         if self.thread.is_alive():
             self.thread.join(timeout=2.0)
 
@@ -227,6 +228,7 @@ class PlayerConnection:
                 async with websockets.connect(self.url, open_timeout=8, close_timeout=2,
                                               ping_interval=20, ping_timeout=20,
                                               max_size=8 * 1024 * 1024) as ws:
+                    self.websocket = ws
                     await ws.send(json.dumps({"type": "hello", "role": "player", "name": self.name}))
                     raw = await asyncio.wait_for(ws.recv(), timeout=10)
                     welcome = json.loads(raw)
@@ -263,6 +265,7 @@ class PlayerConnection:
                 self.incoming.put({"type": "connection_status", "connected": False, "message": str(exc)})
             finally:
                 self.connected.clear()
+                self.websocket = None
             if not self.stop_event.is_set():
                 await asyncio.sleep(delay)
                 delay = min(15.0, delay * 2.0)
@@ -489,7 +492,9 @@ class VRPreview:
                       float(self.world.definitions["spells"].get(spell_id, {}).get("range", 24))]
         target = min(candidates, key=lambda e: math.dist(self.position, e["position"])) if candidates else None
         message = {"type": "cast_spell", "caster_id": entity_id, "spell_id": spell_id}
-        if target:
+        if spell_id == "heal":
+            message["target_id"] = entity_id
+        elif target:
             message["target_id"] = target["id"]
         self.connection.send(message)
 
@@ -498,11 +503,16 @@ class VRPreview:
         glPushMatrix()
         glTranslatef(*position)
         glRotatef(-math.degrees(float(entity.get("rotation", [0,0,0])[1])), 0, 1, 0)
+        scale = 1.0
+        glScalef(scale, scale, scale)
         glColor3f(*color)
-        gluSphere(self.quadric, 0.32, 12, 10)
         glPushMatrix()
-        glTranslatef(0, -0.8, 0)
-        gluCylinder(self.quadric, 0.22, 0.30, 0.8, 10, 1)
+        glTranslatef(0, 1.48, 0)
+        gluSphere(self.quadric, 0.22, 12, 10)
+        glPopMatrix()
+        glPushMatrix()
+        glTranslatef(0, 0.25, 0)
+        gluCylinder(self.quadric, 0.28, 0.20, 1.05, 10, 1)
         glPopMatrix()
         glPopMatrix()
 
