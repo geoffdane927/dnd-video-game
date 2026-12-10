@@ -22,7 +22,8 @@ TICK_RATE = 10
 MAX_MESSAGE_BYTES = 256 * 1024
 MAX_PLAYER_SPEED = 8.0  # metres per second, horizontal root movement
 MAX_PLAYER_VERTICAL_SPEED = 6.0  # metres per second
-POSE_GRACE_DISTANCE = 1.25  # absorbs packet jitter and initial spawn correction
+PLAYER_MOVE_BURST = MAX_PLAYER_SPEED  # one second of movement may be buffered
+PLAYER_VERTICAL_BURST = MAX_PLAYER_VERTICAL_SPEED
 
 CREATURES = {
     "goblin": {"name": "Goblin", "max_health": 24, "speed": 3.2, "team": "hostile", "damage": 4, "aggro": 14, "visual": {"model_id": "goblin", "animation_set": "humanoid", "color": "#78a85b", "scale": 0.9}},
@@ -210,7 +211,7 @@ class Session:
                 return
             client_id = str(uuid.uuid4())
             player_name = str(msg.get("name", "Player"))[:32]
-            self.clients[ws] = {"id": client_id, "role": role, "name": player_name, "entity_id": None, "last_pose_time": time.monotonic()}
+            self.clients[ws] = {"id": client_id, "role": role, "name": player_name, "entity_id": None, "last_pose_time": time.monotonic(), "move_budget": PLAYER_MOVE_BURST, "vertical_move_budget": PLAYER_VERTICAL_BURST}
             if role == "player":
                 self.world["players"][client_id] = {"id": client_id, "name": player_name, "position": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "health": 100, "max_health": 100, "entity_id": None}
             await self.send(ws, {"type": "welcome", "protocol": "dnd-vr/1", "client_id": client_id,
@@ -238,13 +239,17 @@ class Session:
             old_position = p["position"]
             horizontal_distance = math.hypot(new_position[0] - old_position[0], new_position[2] - old_position[2])
             vertical_distance = abs(new_position[1] - old_position[1])
-            if horizontal_distance > MAX_PLAYER_SPEED * elapsed + POSE_GRACE_DISTANCE:
+            horizontal_budget = min(PLAYER_MOVE_BURST, client.get("move_budget", PLAYER_MOVE_BURST) + MAX_PLAYER_SPEED * elapsed)
+            vertical_budget = min(PLAYER_VERTICAL_BURST, client.get("vertical_move_budget", PLAYER_VERTICAL_BURST) + MAX_PLAYER_VERTICAL_SPEED * elapsed)
+            if horizontal_distance > horizontal_budget:
                 raise ValueError("Player movement exceeds the server speed limit")
-            if vertical_distance > MAX_PLAYER_VERTICAL_SPEED * elapsed + POSE_GRACE_DISTANCE:
+            if vertical_distance > vertical_budget:
                 raise ValueError("Player vertical movement exceeds the server speed limit")
             p["position"] = new_position
             p["rotation"] = new_rotation
             client["last_pose_time"] = now
+            client["move_budget"] = horizontal_budget - horizontal_distance
+            client["vertical_move_budget"] = vertical_budget - vertical_distance
             if p.get("entity_id") is not None:
                 avatar = self.entity(p["entity_id"])
                 avatar["position"] = list(p["position"])
