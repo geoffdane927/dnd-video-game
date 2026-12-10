@@ -91,6 +91,27 @@ class WorldStateTests(unittest.TestCase):
         self.assertEqual(self.state.chunks["0,0"]["heights"][3][2:4], [7.0, 8.0])
         self.assertEqual(self.state.chunks["0,0"]["heights"][4][2:4], [9.0, 10.0])
 
+    def test_player_presence_and_entity_inventory_events(self):
+        self.state.apply_event("player_joined", {
+            "client_id": "player-b", "name": "Morgan", "role": "player",
+        }, 11)
+        self.assertIn("player-b", self.state.players)
+        self.state.apply_event("player_state", {
+            "id": "player-b", "position": [3, 0, 4], "rotation": [0, 0, 0],
+            "health": 100, "max_health": 100, "entity_id": None,
+        })
+        self.assertEqual(self.state.players["player-b"]["position"], [3, 0, 4])
+        self.state.apply_event("inventory_changed", {
+            "entity_id": 1, "inventory": ["iron_sword", "health_potion"],
+        })
+        self.state.apply_event("equipment_changed", {
+            "entity_id": 1, "equipped_weapon": "iron_sword",
+        })
+        self.assertEqual(self.state.entities["1"]["inventory"], ["iron_sword", "health_potion"])
+        self.assertEqual(self.state.entities["1"]["equipped_weapon"], "iron_sword")
+        self.state.apply_event("client_left", {"client_id": "player-b"})
+        self.assertNotIn("player-b", self.state.players)
+
     def test_definition_updates_are_routed_by_category(self):
         self.state.apply_event("definition_updated", {
             "category": "spell", "id": "arc_bolt",
