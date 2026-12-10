@@ -210,7 +210,7 @@ Dungeon Master desktop editor (Python / Pygame / PyOpenGL)
  (any engine)           (any engine)
 \`\`\`
 
-Server world data is saved to \`worlds/campaign_world.json\`. The graphical editor and server run as separate processes, but the editor can connect to the server using `DND_SERVER_URL` and `DND_DM_TOKEN` to load the authoritative snapshot, publish terrain/entity edits, and receive changes from connected clients. Offline mode continues to use a local editor world.
+The authoritative server campaign is saved to \`worlds/server_world.json\` by default (or the path in \`DND_WORLD\`). Offline editor campaigns are saved separately to \`worlds/campaign_world.json\` and are restored automatically when the editor starts. The graphical editor and server run as separate processes, but the editor can connect to the server using `DND_SERVER_URL` and `DND_DM_TOKEN` to load the authoritative snapshot, publish terrain/entity edits, and receive changes from connected clients. Offline mode continues to use a local editor world.
 
 ## Current limitations — read before treating it as a finished game
 
