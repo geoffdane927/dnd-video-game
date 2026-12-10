@@ -119,7 +119,21 @@ save
 snapshot
 ```
 
-The initial creature templates are \`goblin\`, \`guard\`, \`wolf\`, \`skeleton\`, and \`dummy\`. Available starter items are \`iron_sword\`, \`wooden_staff\`, and \`health_potion\`; starter spells are \`fire_bolt\`, \`heal\`, and \`frost_nova\`.
+The initial creature templates are `goblin`, `guard`, `wolf`, `skeleton`, and `dummy`. Available starter items are `iron_sword`, `wooden_staff`, and `health_potion`; starter spells are `fire_bolt`, `heal`, and `frost_nova`.
+
+Additional DM console examples:
+
+```text
+ai 1 follow 2
+assign PLAYER_CLIENT_ID 1
+define-creature crystal_drake "Crystal Drake" 180 4.2 hostile 22 30
+define-item moonblade "Moon Blade" weapon 27 0 3
+define-spell chain_lightning "Chain Lightning" area 34 0 6 5
+chunk-create 1 0
+chunk-height 1 0 32 32 4.5
+```
+
+Player client IDs are printed in the console when players join. Assigning an entity gives that VR player control of its character; the server then replicates the character transform and validates their attacks, items, and spells.
 
 ## Editor controls
 
