@@ -205,6 +205,25 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(position[2], 1.0)
         self.assertGreaterEqual(math.hypot(position[0] - 1.0, position[2]), 0.8)
 
+    async def test_players_collide_with_each_other(self):
+        second_player = FakeSocket()
+        await self.session.handle(second_player, json.dumps({
+            "type": "hello", "role": "player", "name": "Second Player"
+        }))
+        first_id = self.session.clients[self.player]["id"]
+        second_id = self.session.clients[second_player]["id"]
+        self.session.clients[self.player]["last_pose_time"] = server.time.monotonic() - 1.0
+        await self.session.handle(self.player, json.dumps({
+            "type": "player_state", "position": [2, 0, 0], "rotation": [0, 0, 0]
+        }))
+        self.session.clients[second_player]["last_pose_time"] = server.time.monotonic() - 1.0
+        await self.session.handle(second_player, json.dumps({
+            "type": "player_state", "position": [2, 0, 0], "rotation": [0, 0, 0]
+        }))
+        first = self.session.world["players"][first_id]["position"]
+        second = self.session.world["players"][second_id]["position"]
+        self.assertGreaterEqual(math.hypot(first[0] - second[0], first[2] - second[2]), 0.7)
+
     async def test_assigned_character_does_not_collide_with_its_player(self):
         await self.session.handle(self.dm, json.dumps({
             "type": "spawn", "creature_id": "guard", "position": [0, 0, 0]
