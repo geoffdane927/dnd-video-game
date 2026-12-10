@@ -450,10 +450,9 @@ class Studio:
         for step_index in range(1, steps + 1):
             t = float(step_index)
             point = self.camera.position + direction * t
-            if abs(float(point[0])) > half or abs(float(point[2])) > half:
-                continue
             height = terrain_height(float(point[0]), float(point[2]))
             if height is None:
+                previous_delta = None
                 continue
             delta = float(point[1]) - height
             if previous_delta is not None and previous_delta > 0.0 and delta <= 0.0:
