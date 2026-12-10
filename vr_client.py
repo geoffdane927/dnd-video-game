@@ -530,8 +530,13 @@ class VRPreview:
                 dz = (math.cos(self.yaw)*forward - math.sin(self.yaw)*strafe) * speed * dt
                 self.xr_base_position[0] += dx
                 self.xr_base_position[2] += dz
-            self.position[0] = self.xr_base_position[0] + head_position[0] - self.xr_origin[0]
-            self.position[2] = self.xr_base_position[2] - head_position[2] + self.xr_origin[2]
+            local_dx = head_position[0] - self.xr_origin[0]
+            local_forward = -(head_position[2] - self.xr_origin[2])
+            c, sn = math.cos(self.xr_base_yaw), math.sin(self.xr_base_yaw)
+            world_dx = local_dx*c + local_forward*sn
+            world_dz = -local_dx*sn + local_forward*c
+            self.position[0] = self.xr_base_position[0] + world_dx
+            self.position[2] = self.xr_base_position[2] + world_dz
         else:
             forward = (1.0 if keys[pygame.K_w] else 0.0) - (1.0 if keys[pygame.K_s] else 0.0)
             strafe = (1.0 if keys[pygame.K_d] else 0.0) - (1.0 if keys[pygame.K_a] else 0.0)
@@ -745,10 +750,15 @@ class VRPreview:
                 if not hand:
                     continue
                 hp = hand["position"]
+                local_dx = hp[0] - self.xr_origin[0]
+                local_forward = -(hp[2] - self.xr_origin[2])
+                c, sn = math.cos(self.xr_base_yaw), math.sin(self.xr_base_yaw)
+                world_dx = local_dx*c + local_forward*sn
+                world_dz = -local_dx*sn + local_forward*c
                 world_hand = [
-                    self.xr_base_position[0] + hp[0] - self.xr_origin[0],
-                    self.position[1] + hp[1] - self.xr_origin[1],
-                    self.xr_base_position[2] - hp[2] + self.xr_origin[2],
+                    self.xr_base_position[0] + world_dx,
+                    self.position[1] + hp[1],
+                    self.xr_base_position[2] + world_dz,
                 ]
                 glPushMatrix()
                 glTranslatef(*world_hand)
