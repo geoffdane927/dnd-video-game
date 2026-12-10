@@ -516,6 +516,17 @@ class Session:
                 raise ValueError("Unknown item_id")
             entity["inventory"].append(item_id)
             await self.emit("inventory_changed", {"entity_id": entity["id"], "inventory": entity["inventory"]})
+        elif kind == "equip_item":
+            entity = self.entity(msg.get("entity_id"))
+            item_id = str(msg.get("item_id", ""))
+            item = self.world["definitions"]["items"].get(item_id)
+            if item_id not in entity.get("inventory", []):
+                raise ValueError("Entity does not own that item")
+            if not item or item.get("type") != "weapon":
+                raise ValueError("Only owned weapons can be equipped")
+            entity["equipped_weapon"] = item_id
+            await self.emit("equipment_changed", {"entity_id": entity["id"],
+                                                   "equipped_weapon": item_id})
         elif kind == "player_attack":
             if role != "player":
                 raise ValueError("player_attack is a player-only action")
@@ -713,7 +724,30 @@ class Session:
                     target = min(players, key=lambda p: distance(entity["position"], p["position"]))
                     target_distance = distance(entity["position"], target["position"])
                     if target_distance < float(definition.get("aggro", 10)):
-                        if target_distance > 1.6:
+                        weapon = self._equipped_weapon(entity)
+                        if weapon:
+                            weapon_id, weapon_def = weapon
+                            reach = max(0.5, float(weapon_def.get("range", 2.0)))
+                            if target_distance > reach * 0.85:
+                                self._move_toward(entity, target["position"], speed / TICK_RATE)
+                            else:
+                                attack_key = f"npc:{entity['id']}:{target['id']}:{weapon_id}"
+                                now = time.monotonic()
+                                cooldown = max(0.1, min(30.0, float(weapon_def.get("cooldown", 1.25))))
+                                if now - self.last_attack.get(attack_key, 0.0) >= cooldown:
+                                    damage = max(0.0, min(10000.0, float(weapon_def.get("damage", 0))))
+                                    target["health"] = max(0, target["health"] - damage)
+                                    self.last_attack[attack_key] = now
+                                    await self.emit("player_damaged", {
+                                        "client_id": target["id"], "entity_id": entity["id"],
+                                        "item_id": weapon_id, "amount": damage,
+                                        "health": target["health"], "knocked_out": target["health"] <= 0
+                                    })
+                                    await self.emit("npc_attack", {
+                                        "attacker_id": entity["id"], "target_player_id": target["id"],
+                                        "item_id": weapon_id, "damage": damage
+                                    })
+                        elif target_distance > 1.6:
                             self._move_toward(entity, target["position"], speed / TICK_RATE)
                         else:
                             attack_key = f"{entity['id']}:{target['id']}"
@@ -754,6 +788,22 @@ class Session:
                 await self.broadcast({"type": "event", "event": "entity_state", "data": {
                     "entity_id": entity["id"], "position": entity["position"],
                     "rotation": entity["rotation"]}})
+
+    def _equipped_weapon(self, entity: dict[str, Any]):
+        """Return the equipped weapon definition, or auto-equip the strongest owned weapon."""
+        items = self.world["definitions"]["items"]
+        inventory = entity.get("inventory", [])
+        equipped = entity.get("equipped_weapon")
+        if equipped in inventory and equipped in items and items[equipped].get("type") == "weapon":
+            return equipped, items[equipped]
+        candidates = [(item_id, items[item_id]) for item_id in inventory
+                      if item_id in items and items[item_id].get("type") == "weapon"]
+        if not candidates:
+            entity.pop("equipped_weapon", None)
+            return None
+        weapon_id, weapon_def = max(candidates, key=lambda pair: float(pair[1].get("damage", 0)))
+        entity["equipped_weapon"] = weapon_id
+        return weapon_id, weapon_def
 
     def _move_toward(self, entity: dict[str, Any], target: list[float], step: float) -> None:
         dx, dz = target[0] - entity["position"][0], target[2] - entity["position"][2]
