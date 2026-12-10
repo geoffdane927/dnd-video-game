@@ -138,6 +138,8 @@ The initial creature templates are \`goblin\`, \`guard\`, \`wolf\`, \`skeleton\`
 - **F** — possess selected entity (networked mode)
 - **R** — release possession
 - **G** — cycle selected entity AI mode
+- **P / Shift+P** — assign selected character to a connected player / unassign
+- **N** — create an adjacent terrain chunk when connected
 - **Arrow keys / Page Up / Page Down** — move selected entity
 - **Esc** — release mouse capture / quit
 
@@ -172,6 +174,6 @@ Server world data is saved to \`worlds/campaign_world.json\`. The graphical edit
 
 ## Current limitations — read before treating it as a finished game
 
-This is now a usable **networked prototype foundation**, not a finished commercial-scale RPG. The renderer currently uses procedural low-poly humanoid proxies and a single 65x65 heightmap; there are no production character models or skeletal animation, full collision/physics simulation, caves/overhangs, terrain LOD and chunk rendering in the desktop editor, a visual item/spell authoring UI, voice chat, matchmaking, or sophisticated behavior trees. NPC AI is intentionally simple. The server is designed for trusted LAN testing; it does not yet provide TLS, account registration, robust anti-cheat, persistent player accounts, or public-server hardening. The VR client is a separate project and must implement the documented protocol.
+This is now a usable **networked prototype foundation**, not a finished commercial-scale RPG. The renderer currently uses procedural low-poly humanoid proxies and renders loaded 65x65 heightmap chunks; there are no production character models or skeletal animation, full collision/physics simulation, caves/overhangs, terrain LOD, a visual item/spell authoring UI, voice chat, matchmaking, or sophisticated behavior trees. NPC AI is intentionally simple. The server is designed for trusted LAN testing; it does not yet provide TLS, account registration, robust anti-cheat, persistent player accounts, or public-server hardening. The VR client is a separate project and must implement the documented protocol.
 
 No Unity, Unreal, Godot, or other game engine is embedded or required.
