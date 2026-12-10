@@ -321,6 +321,7 @@ class VRPreview:
         self.xr_origin_yaw = 0.0
         self.xr_base_position = None
         self.xr_base_yaw = 0.0
+        self.xr_button_state: dict[str, bool] = {}
         if use_openxr:
             from openxr_tracking import OpenXRTracking
             self.openxr = OpenXRTracking()
@@ -522,6 +523,22 @@ class VRPreview:
             self.last_pose_send = time.monotonic()
         self._request_nearby_chunks()
 
+    def _handle_openxr_buttons(self):
+        if not self.openxr:
+            return
+        buttons = self.openxr.latest().get("buttons", {})
+        actions = {
+            "attack": self._attack,
+            "use_item": self._use_potion,
+            "fire_spell": lambda: self._cast_spell("fire_bolt"),
+            "heal_spell": lambda: self._cast_spell("heal"),
+        }
+        for name, callback in actions.items():
+            pressed = bool(buttons.get(name, False))
+            if pressed and not self.xr_button_state.get(name, False):
+                callback()
+            self.xr_button_state[name] = pressed
+
     def _attack(self):
         entity_id = self.world.player.get("entity_id")
         if entity_id is None:
@@ -658,6 +675,7 @@ class VRPreview:
             while self.running:
                 dt = min(0.05, clock.tick(90)/1000.0)
                 self._handle_network()
+                self._handle_openxr_buttons()
                 for event in pygame.event.get():
                     if event.type == QUIT:
                         self.running = False
