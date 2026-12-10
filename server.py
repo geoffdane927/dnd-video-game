@@ -64,6 +64,24 @@ def rotation3(value: Any) -> list[float]:
     return [math.remainder(angle, math.tau) for angle in angles]
 
 
+def clean_height_grid(value: Any, expected_size: int = 65) -> list[list[float]] | None:
+    """Reject malformed or non-finite terrain data before it enters the live world."""
+    if not isinstance(value, list) or len(value) != expected_size:
+        return None
+    result = []
+    try:
+        for row in value:
+            if not isinstance(row, list) or len(row) != expected_size:
+                return None
+            clean_row = [float(height) for height in row]
+            if not all(math.isfinite(height) and abs(height) <= 100_000 for height in clean_row):
+                return None
+            result.append(clean_row)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return result
+
+
 def clean_visual(definition: dict[str, Any], allowed: tuple[str, ...]) -> dict[str, Any]:
     raw = definition.get("visual", {})
     if not isinstance(raw, dict):
@@ -111,27 +129,42 @@ class Session:
             saved = json.loads(WORLD_PATH.read_text(encoding="utf-8"))
             terrain = saved.get("terrain", {})
             heights = terrain.get("heights")
-            if isinstance(heights, list) and 2 <= len(heights) <= 2049 and all(
-                isinstance(row, list) and len(row) == len(heights) for row in heights
-            ):
+            clean_heights = clean_height_grid(heights)
+            try:
+                spacing = float(terrain.get("spacing", 2.0))
+            except (TypeError, ValueError, OverflowError):
+                spacing = 2.0
+            if not math.isfinite(spacing) or not 0.05 <= spacing <= 100.0:
+                spacing = 2.0
+            if clean_heights is not None:
                 self.world["terrain"] = {
-                    "size": len(heights),
-                    "spacing": float(terrain.get("spacing", 2.0)),
-                    "heights": heights,
+                    "size": 65,
+                    "spacing": spacing,
+                    "heights": clean_heights,
                 }
             loaded_chunks = terrain.get("chunks", {})
             if isinstance(loaded_chunks, dict):
                 clean_chunks = {}
                 for key, chunk in loaded_chunks.items():
-                    heights_chunk = chunk.get("heights") if isinstance(chunk, dict) else None
-                    if (isinstance(heights_chunk, list) and len(heights_chunk) == 65
-                            and all(isinstance(row, list) and len(row) == 65 for row in heights_chunk)):
-                        clean_chunks[str(key)] = {
-                            "chunk_x": int(chunk.get("chunk_x", 0)),
-                            "chunk_z": int(chunk.get("chunk_z", 0)),
-                            "size": 65, "spacing": float(chunk.get("spacing", terrain.get("spacing", 2.0))),
-                            "heights": heights_chunk,
-                        }
+                    heights_chunk = clean_height_grid(chunk.get("heights")) if isinstance(chunk, dict) else None
+                    if heights_chunk is None:
+                        continue
+                    try:
+                        chunk_x = int(chunk.get("chunk_x", 0))
+                        chunk_z = int(chunk.get("chunk_z", 0))
+                        chunk_spacing = float(chunk.get("spacing", spacing))
+                    except (TypeError, ValueError, OverflowError):
+                        continue
+                    if (abs(chunk_x) > 100_000 or abs(chunk_z) > 100_000
+                            or not math.isfinite(chunk_spacing)
+                            or not 0.05 <= chunk_spacing <= 100.0
+                            or str(key) != f"{chunk_x},{chunk_z}"):
+                        continue
+                    clean_chunks[str(key)] = {
+                        "chunk_x": chunk_x, "chunk_z": chunk_z,
+                        "size": 65, "spacing": chunk_spacing,
+                        "heights": heights_chunk,
+                    }
                 if clean_chunks:
                     self.world["terrain"]["chunks"] = clean_chunks
             self.world["terrain"]["chunks"]["0,0"] = {
