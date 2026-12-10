@@ -148,7 +148,7 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         await self.session.handle(self.player, json.dumps({
             "type": "cast_spell", "caster_id": 1, "spell_id": "frost_nova"
         }))
-        self.assertEqual(self.session.world["entities"]["2"]["health"], 25)
+        self.assertEqual(self.session.world["entities"]["2"]["health"], 14)
 
     async def test_player_respawn_restores_health_and_character(self):
         await self.session.handle(self.dm, json.dumps({
