@@ -186,7 +186,7 @@ class OpenXRImmersiveClient:
                          "friendly": (0.2, 0.42, 0.82)}.get(team, (0.68, 0.68, 0.68))
             scale = max(0.1, min(5.0, float(visual.get("scale", 1.0))))
             px, py, pz = entity.get("position", [0,0,0])
-            yaw = -float(entity.get("rotation", [0,0,0])[1])
+            yaw = float(entity.get("rotation", [0,0,0])[1])
             self._append_box(vertices, (px, py + 0.82*scale, pz),
                              (0.52*scale, 0.92*scale, 0.34*scale), color, yaw)
             self._append_box(vertices, (px, py + 1.48*scale, pz),
