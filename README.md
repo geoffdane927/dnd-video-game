@@ -63,6 +63,18 @@ python main.py
 
 The editor can run offline or connect directly to the authoritative server. To enable live editing, set `DND_SERVER_URL` and `DND_DM_TOKEN` in the same terminal before launching it. The editor then loads the server's current world, publishes terrain sculpting and entity commands, and receives changes made by other connected clients. F5 saves locally and on the server; F9 requests a fresh server snapshot when online. Press N to create a neighboring terrain chunk; loaded chunks can be sculpted and are synchronized to the server.
 
+## Visual custom-content workshop
+
+With the server running, open another PowerShell terminal using the same environment variables:
+
+```powershell
+$env:DND_SERVER_URL = "ws://127.0.0.1:8765"
+$env:DND_DM_TOKEN = "the-same-secret-used-by-server"
+python content_editor.py
+```
+
+The Tkinter workshop lets the DM create and publish creature, item/weapon, and spell definitions. Definitions are saved with the server campaign and become available to the VR client through the next world snapshot or `definition_updated` event. The VR client still supplies the actual 3D models, animations, sounds, and visual spell effects by mapping each definition ID to local assets.
+
 ## Run the multiplayer server
 
 Open another terminal in the project folder, activate the same virtual environment, then set a private DM token and start the server.
