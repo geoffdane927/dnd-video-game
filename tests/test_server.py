@@ -318,6 +318,44 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         await self.session.handle(self.player,json.dumps({"type":"player_attack","target_id":2,"item_id":"iron_sword"}))
         self.assertEqual(target["health"],21.6)
 
+    async def test_enemy_dodges_after_being_hit(self):
+        await self.session.handle(self.dm, json.dumps({"type":"spawn","creature_id":"goblin","position":[0,0,0]}))
+        await self.session.handle(self.dm, json.dumps({"type":"give_item","entity_id":1,"item_id":"iron_sword"}))
+        await self.session.handle(self.dm, json.dumps({"type":"equip_item","entity_id":1,"item_id":"iron_sword"}))
+        player_id=self.session.clients[self.player]["id"]
+        self.session.world["players"][player_id]["position"]=[1.5,0,0]
+        self.session.world["entities"]["1"]["last_hit_time"]=server.time.monotonic()
+        before=list(self.session.world["entities"]["1"]["position"])
+        await self.session.ai_tick()
+        entity=self.session.world["entities"]["1"]
+        self.assertNotEqual(entity["position"],before)
+        self.assertTrue(any(m.get("type")=="event" and m.get("event")=="combat_action"
+                            and m["data"].get("action")=="dodge" for m in self.dm.messages))
+
+    async def test_enemy_switches_to_melee_when_player_closes_in(self):
+        await self.session.handle(self.dm, json.dumps({"type":"spawn","creature_id":"goblin","position":[0,0,0]}))
+        for item_id in ("shortbow","iron_sword"):
+            await self.session.handle(self.dm,json.dumps({"type":"give_item","entity_id":1,"item_id":item_id}))
+        await self.session.handle(self.dm,json.dumps({"type":"equip_item","entity_id":1,"item_id":"shortbow"}))
+        player_id=self.session.clients[self.player]["id"]
+        self.session.world["players"][player_id]["position"]=[2.0,0,0]
+        await self.session.ai_tick()
+        self.assertEqual(self.session.world["entities"]["1"]["equipped_weapon"],"iron_sword")
+        self.assertTrue(any(m.get("type")=="event" and m.get("event")=="equipment_changed"
+                            and m["data"].get("reason")=="ai_range_switch" for m in self.dm.messages))
+
+    async def test_low_health_melee_enemy_retreats(self):
+        await self.session.handle(self.dm,json.dumps({"type":"spawn","creature_id":"goblin","position":[0,0,0]}))
+        await self.session.handle(self.dm,json.dumps({"type":"give_item","entity_id":1,"item_id":"iron_sword"}))
+        player_id=self.session.clients[self.player]["id"]
+        self.session.world["players"][player_id]["position"]=[2.0,0,0]
+        enemy=self.session.world["entities"]["1"]
+        enemy["health"]=5
+        await self.session.ai_tick()
+        self.assertGreater(enemy["position"][0],0)
+        self.assertTrue(any(m.get("type")=="event" and m.get("event")=="combat_action"
+                            and m["data"].get("action")=="retreat" for m in self.dm.messages))
+
     async def test_enemy_equips_and_uses_inventory_weapon(self):
         await self.session.handle(self.dm, json.dumps({
             "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
