@@ -444,6 +444,35 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(weapon_id, "iron_sword")
         self.assertEqual(weapon["damage"], 12)
 
+    async def test_custom_bow_definition_preserves_ranged_weapon_settings(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "define_item", "definition_id": "storm_bow",
+            "definition": {"name": "Storm Bow", "type": "weapon", "weapon_class": "bow",
+                           "damage": 16, "range": 32, "cooldown": 1.2,
+                           "projectile_speed": 35, "visual": {"model_id": "storm_bow"}}
+        }))
+        item = self.session.world["definitions"]["items"]["storm_bow"]
+        self.assertEqual(item["weapon_class"], "bow")
+        self.assertEqual(item["cooldown"], 1.2)
+        self.assertEqual(item["projectile_speed"], 35.0)
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
+        }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "give_item", "entity_id": 1, "item_id": "storm_bow"
+        }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "equip_item", "entity_id": 1, "item_id": "storm_bow"
+        }))
+        self.assertEqual(self.session._equipped_weapon(self.session.entity(1))[0], "storm_bow")
+
+    async def test_custom_weapon_rejects_unknown_weapon_class(self):
+        with self.assertRaisesRegex(ValueError, "weapon_class must be melee or bow"):
+            await self.session.handle(self.dm, json.dumps({
+                "type": "define_item", "definition_id": "odd_weapon",
+                "definition": {"name": "Odd Weapon", "type": "weapon", "weapon_class": "laser"}
+            }))
+
     async def test_cannot_equip_unowned_or_non_weapon_item(self):
         await self.session.handle(self.dm, json.dumps({
             "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
