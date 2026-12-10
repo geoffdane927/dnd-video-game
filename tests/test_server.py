@@ -70,6 +70,21 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(pong["time"], 12345)
                 self.assertIsInstance(pong["server_time"], (int, float))
 
+    async def test_real_websocket_rejects_invalid_dm_token(self):
+        async with websockets.serve(self.session.connection, "127.0.0.1", 0,
+                                    max_size=server.MAX_MESSAGE_BYTES) as listener:
+            port = listener.sockets[0].getsockname()[1]
+            async with websockets.connect(f"ws://127.0.0.1:{port}") as ws:
+                await ws.send(json.dumps({
+                    "type": "hello", "role": "dm", "name": "Unauthorized",
+                    "token": "wrong-token"
+                }))
+                response = json.loads(await ws.recv())
+                self.assertEqual(response["type"], "error")
+                self.assertEqual(response["code"], "AUTH_FAILED")
+                with self.assertRaises(websockets.ConnectionClosed):
+                    await ws.recv()
+
     async def test_hello_assigns_roles_and_snapshot(self):
         welcome = self.player.messages[0]
         self.assertEqual(welcome["type"], "welcome")
