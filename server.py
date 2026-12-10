@@ -17,7 +17,7 @@ from websockets.server import WebSocketServerProtocol
 HOST = os.getenv("DND_HOST", "0.0.0.0")
 PORT = int(os.getenv("DND_PORT", "8765"))
 DM_TOKEN = os.getenv("DND_DM_TOKEN", "change-this-dm-token")
-WORLD_PATH = Path(os.getenv("DND_WORLD", "worlds/campaign_world.json"))
+WORLD_PATH = Path(os.getenv("DND_WORLD", "worlds/server_world.json"))
 TICK_RATE = 10
 MAX_MESSAGE_BYTES = 256 * 1024
 
