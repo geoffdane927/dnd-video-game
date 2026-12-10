@@ -242,6 +242,8 @@ class Session:
             if role != "player":
                 raise ValueError("Only player clients can respawn themselves")
             p = self.world["players"][client["id"]]
+            if p["health"] > 0:
+                raise ValueError("You can only respawn after being knocked out")
             p["health"] = p["max_health"]
             p["position"] = [0.0, 0.0, 0.0]
             if p.get("entity_id") is not None:
