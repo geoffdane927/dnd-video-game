@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import subprocess
 import sys
 from dataclasses import asdict
 from pathlib import Path
@@ -368,7 +369,7 @@ class Studio:
         self._text(s, f"Selected: {self.selected_entity_id if self.selected_entity_id is not None else 'None'}  (Tab)", 30, 628, self.small_font, (205, 215, 225))
         self._text(s, "Delete despawn  F possess  R release  G cycle AI  P assign", 30, 650, self.small_font, (165, 187, 202))
         self._text(s, "Arrows move selected  PgUp/PgDn height", 30, 672, self.small_font, (165, 187, 202))
-        self._text(s, f"Players: {len(self.server_players)} (P assign)  N create terrain chunk", 30, 694, self.small_font, (165, 187, 202))
+        self._text(s, f"Players: {len(self.server_players)} (P assign)  N chunk  C content workshop", 30, 694, self.small_font, (165, 187, 202))
 
         pygame.draw.rect(s, (18, 24, 31, 225), (14, HEIGHT - 52, WIDTH - 28, 38), border_radius=6)
         self._text(s, self.status, 28, HEIGHT - 43, self.small_font, (224, 231, 238))
@@ -808,6 +809,13 @@ class Studio:
                         elif entity:
                             self.world.entities.remove(entity)
                         self.selected_entity_id = None
+                    elif event.key == pygame.K_c:
+                        if self.net:
+                            editor_path = Path(__file__).with_name("content_editor.py")
+                            subprocess.Popen([sys.executable, str(editor_path)], env=os.environ.copy())
+                            self.status = "Opened the custom content workshop."
+                        else:
+                            self.status = "Set DND_SERVER_URL and DND_DM_TOKEN to use the content workshop."
                     elif event.key == pygame.K_n:
                         if self.net and self.net.connected.is_set():
                             base = math.floor((float(self.camera.position[0]) + 64.0) / 128.0), math.floor((float(self.camera.position[2]) + 64.0) / 128.0)
