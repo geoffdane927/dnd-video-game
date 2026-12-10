@@ -482,7 +482,8 @@ class VRPreview:
 
     def _movement(self, dt: float, keys):
         speed = 7.6 if keys[pygame.K_LSHIFT] else 4.5
-        tracked_head = self.openxr.latest().get("head") if self.openxr else None
+        xr_sample = self.openxr.latest() if self.openxr else {}
+        tracked_head = xr_sample.get("head")
         if tracked_head:
             head_position = tracked_head["position"]
             head_yaw, self.pitch = self._head_angles(tracked_head["orientation"])
@@ -491,9 +492,23 @@ class VRPreview:
                 self.xr_origin_yaw = head_yaw
                 self.xr_base_position = list(self.position)
                 self.xr_base_yaw = self.yaw
+            self.yaw = self.xr_base_yaw + head_yaw - self.xr_origin_yaw
+            stick = xr_sample.get("move", [0.0, 0.0])
+            forward = float(stick[1]) if len(stick) == 2 else 0.0
+            strafe = float(stick[0]) if len(stick) == 2 else 0.0
+            if math.hypot(forward, strafe) < 0.12:
+                forward = (1.0 if keys[pygame.K_w] else 0.0) - (1.0 if keys[pygame.K_s] else 0.0)
+                strafe = (1.0 if keys[pygame.K_d] else 0.0) - (1.0 if keys[pygame.K_a] else 0.0)
+            length = math.hypot(forward, strafe)
+            if length > 1.0:
+                forward, strafe = forward / length, strafe / length
+            if length > 0.12:
+                dx = (math.sin(self.yaw)*forward + math.cos(self.yaw)*strafe) * speed * dt
+                dz = (math.cos(self.yaw)*forward - math.sin(self.yaw)*strafe) * speed * dt
+                self.xr_base_position[0] += dx
+                self.xr_base_position[2] += dz
             self.position[0] = self.xr_base_position[0] + head_position[0] - self.xr_origin[0]
             self.position[2] = self.xr_base_position[2] - head_position[2] + self.xr_origin[2]
-            self.yaw = self.xr_base_yaw + head_yaw - self.xr_origin_yaw
         else:
             forward = (1.0 if keys[pygame.K_w] else 0.0) - (1.0 if keys[pygame.K_s] else 0.0)
             strafe = (1.0 if keys[pygame.K_d] else 0.0) - (1.0 if keys[pygame.K_a] else 0.0)
