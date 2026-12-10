@@ -41,7 +41,7 @@ Every message is a JSON object with a required string \`type\`. Server events us
 | \`ping\` | \`time\` | Liveness/latency probe |
 | \`request_snapshot\` | none | Request complete authoritative state |
 
-Player pose is currently a replicated transform only. The VR client should keep headset/controller tracking local and send the avatar root transform plus any future skeletal pose extension separately. Do not send raw camera images or high-rate tracking data through this gameplay channel.
+Player records include server-owned `health` and `max_health`. Hostile NPCs can attack nearby players; the server broadcasts `player_damaged` with remaining health and a `knocked_out` flag. A knocked-out player may send `player_respawn` to restore health at the default spawn point. Player pose is currently a replicated transform only. The VR client should keep headset/controller tracking local and send the avatar root transform plus any future skeletal pose extension separately. Do not send raw camera images or high-rate tracking data through this gameplay channel.
 
 ## Dungeon Master commands
 
