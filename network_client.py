@@ -73,7 +73,24 @@ class NetworkClient:
         return self._stop.is_set()
 
     def _thread_main(self):
-        asyncio.run(self._run())
+        try:
+            asyncio.run(self._run())
+        except Exception as exc:
+            self.connected.clear()
+            self.incoming.put({
+                "type": "connection_status", "connected": False,
+                "message": f"Networking thread stopped: {exc}",
+            })
+
+    def _discard_pending_messages(self):
+        """Drop commands from an old connection instead of replaying them after reconnect."""
+        if self._outgoing is None:
+            return
+        while True:
+            try:
+                self._outgoing.get_nowait()
+            except asyncio.QueueEmpty:
+                break
 
     async def _run(self):
         self._loop = asyncio.get_running_loop()
@@ -86,6 +103,9 @@ class NetworkClient:
                     self.url, open_timeout=8, close_timeout=2,
                     ping_interval=20, ping_timeout=20, max_size=8 * 1024 * 1024
                 ) as ws:
+                    # A command queued just before a disconnect must never execute
+                    # unexpectedly in a later session after the user has reconnected.
+                    self._discard_pending_messages()
                     self._ws = ws
                     await ws.send(json.dumps({
                         "type": "hello", "role": "dm",
