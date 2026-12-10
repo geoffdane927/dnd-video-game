@@ -366,6 +366,9 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
             "type": "spawn", "creature_id": "goblin", "position": [2, 0, 0]
         }))
         await self.session.handle(self.dm, json.dumps({
+            "type": "set_ai", "entity_id": 1, "mode": "friendly"
+        }))
+        await self.session.handle(self.dm, json.dumps({
             "type": "give_item", "entity_id": 1, "item_id": "iron_sword"
         }))
         await self.session.handle(self.dm, json.dumps({
