@@ -38,6 +38,10 @@ class ContentEditor:
             ("Team", "team", "hostile", "team"),
             ("Attack damage", "damage", "22", "entry"),
             ("Aggro distance", "aggro", "30", "entry"),
+            ("3D model asset ID", "visual.model_id", "goblin", "entry"),
+            ("Animation set ID", "visual.animation_set", "humanoid", "entry"),
+            ("Model color", "visual.color", "#78a85b", "entry"),
+            ("Model scale", "visual.scale", "1.0", "entry"),
         ])
         self._form("Item / weapon", "items", [
             ("ID", "definition_id", "moonblade", "entry"),
@@ -46,6 +50,10 @@ class ContentEditor:
             ("Damage", "damage", "27", "entry"),
             ("Healing", "heal", "0", "entry"),
             ("Range", "range", "3.0", "entry"),
+            ("3D model asset ID", "visual.model_id", "moonblade", "entry"),
+            ("Inventory icon ID", "visual.icon_id", "moonblade_icon", "entry"),
+            ("Model color", "visual.color", "#c9d5f0", "entry"),
+            ("Model scale", "visual.scale", "1.0", "entry"),
         ])
         self._form("Spell", "spells", [
             ("ID", "definition_id", "chain_lightning", "entry"),
@@ -55,6 +63,9 @@ class ContentEditor:
             ("Healing", "heal", "0", "entry"),
             ("Range / radius", "range", "28", "entry"),
             ("Cooldown (seconds)", "cooldown", "5", "entry"),
+            ("Visual effect ID", "visual.effect_id", "chain_lightning", "entry"),
+            ("Particle style ID", "visual.particle_style", "lightning", "entry"),
+            ("Effect color", "visual.color", "#6bdcff", "entry"),
         ])
 
         footer = ttk.Frame(self.root, padding=12)
@@ -98,16 +109,22 @@ class ContentEditor:
             if not definition_id:
                 raise ValueError("ID is required")
             definition = {}
+            visual = {}
             for key, widget in widgets.items():
                 if key == "definition_id":
                     continue
                 value = widget.get().strip()
-                if key in ("max_health",):
+                if key.startswith("visual."):
+                    visual_key = key.split(".", 1)[1]
+                    visual[visual_key] = float(value) if visual_key == "scale" else value
+                elif key in ("max_health",):
                     definition[key] = int(value)
                 elif key in ("speed", "damage", "aggro", "heal", "range", "cooldown"):
                     definition[key] = float(value)
                 else:
                     definition[key] = value
+            if visual:
+                definition["visual"] = visual
             message_type = {"creatures": "define_creature", "items": "define_item",
                             "spells": "define_spell"}[category]
             self.net.send({"type": message_type, "definition_id": definition_id,
