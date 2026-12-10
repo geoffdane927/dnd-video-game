@@ -166,6 +166,24 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.session.world["entities"]["1"]["health"], 65)
         self.assertTrue(self.session.world["entities"]["1"]["alive"])
 
+    async def test_character_cannot_be_assigned_to_two_players(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "guard", "position": [0, 0, 0]
+        }))
+        first_id = self.session.clients[self.player]["id"]
+        second = FakeSocket()
+        await self.session.handle(second, json.dumps({
+            "type": "hello", "role": "player", "name": "Second Player"
+        }))
+        second_id = second.messages[0]["client_id"]
+        await self.session.handle(self.dm, json.dumps({
+            "type": "set_player_entity", "player_id": first_id, "entity_id": 1
+        }))
+        with self.assertRaisesRegex(ValueError, "already assigned"):
+            await self.session.handle(self.dm, json.dumps({
+                "type": "set_player_entity", "player_id": second_id, "entity_id": 1
+            }))
+
     async def test_hostile_ai_attacks_player_in_range(self):
         await self.session.handle(self.dm, json.dumps({
             "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
