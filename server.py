@@ -178,6 +178,8 @@ class Session:
         kind = msg["type"]
 
         if kind == "hello":
+            if ws in self.clients:
+                raise ValueError("This connection is already authenticated")
             role = msg.get("role", "player")
             if role not in ("dm", "player"):
                 raise ValueError("role must be dm or player")
@@ -270,6 +272,8 @@ class Session:
             await self.emit("entity_despawned", {"entity_id": int(eid)})
         elif kind == "possess":
             entity = self.entity(msg.get("entity_id"))
+            if not entity.get("alive", True):
+                raise ValueError("Cannot possess a defeated entity")
             if entity["possessed_by"] is not None:
                 raise ValueError("Entity is already possessed")
             entity["possessed_by"] = client["id"]
