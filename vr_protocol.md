@@ -113,7 +113,9 @@ Treat all event payloads as data, not executable code. Render an entity using it
 
 The snapshot contains:
 - \`world_id\`, \`revision\`
-- \`terrain.size\`, \`terrain.spacing\`, \`terrain.heights\` (legacy center chunk; row-major array) and \`terrain.chunks\` (chunk map keyed by \`"chunk_x,chunk_z"\`)
+- \`terrain.size\`, \`terrain.spacing\`, \`terrain.heights\` (legacy center chunk; row-major array)
+- \`terrain.chunks\` contains the center chunk \`0,0\` in the initial snapshot
+- \`terrain.available_chunks\` lists all existing chunk coordinate keys; request nearby chunks with \`request_chunks\` and merge the returned \`terrain_chunks\` map
 - \`entities\` keyed by stringified entity ID
 - \`players\` keyed by session client ID
 - \`definitions.creatures/items/spells\`
@@ -124,7 +126,7 @@ World coordinates use metres as a convention. +Y is up; +X and +Z are horizontal
 ## Recommended VR client loop
 
 1. Open WebSocket and send \`hello\`.
-2. Wait for \`welcome\`; build local scene from snapshot.
+2. Wait for \`welcome\`; build local scene from snapshot. Use \`terrain.available_chunks\` to know which chunks exist, then request only chunks near the player with \`request_chunks\`. Do not expect every terrain chunk in the initial snapshot.
 3. Read server events continuously on a background/network task and enqueue them for the game thread.
 4. Apply queued events to local entities/terrain on the game thread.
 5. Send player root pose at 10–20 Hz.
