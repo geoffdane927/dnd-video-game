@@ -185,6 +185,14 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         edge = self.session.world["terrain"]["chunks"]["1,0"]["heights"][32][0]
         self.assertEqual(edge, 2.75)
 
+    async def test_world_snapshot_only_includes_center_chunk_and_chunk_index(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "terrain_chunk_create", "chunk_x": 2, "chunk_z": 1
+        }))
+        snapshot = self.session.snapshot_world()
+        self.assertEqual(set(snapshot["terrain"]["chunks"]), {"0,0"})
+        self.assertIn("2,1", snapshot["terrain"]["available_chunks"])
+
     async def test_chunked_terrain_create_patch_and_stream_request(self):
         await self.session.handle(self.dm, json.dumps({
             "type": "terrain_chunk_create", "chunk_x": 1, "chunk_z": -1
