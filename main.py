@@ -179,6 +179,14 @@ class Studio:
         self.font = pygame.font.SysFont("segoeui", 18)
         self.small_font = pygame.font.SysFont("segoeui", 14)
         self.world = World()
+        try:
+            if SAVE_FILE.exists():
+                self.world.load(SAVE_FILE)
+                self.status = f"Loaded local campaign: {SAVE_FILE}"
+            else:
+                self.status = "New local campaign — sculpt the landscape or spawn an entity."
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            self.status = f"Local save could not be loaded: {exc}"
         self.selected_entity_id = None
         self.terrain_chunks = {}
         self.available_chunks = {"0,0"}
@@ -198,7 +206,6 @@ class Studio:
         self.brush_radius = 5.0
         self.brush_strength = 1.5
         self.mouse_look = False
-        self.status = "Ready — sculpt the landscape or spawn an entity."
         self.running = True
         self.ui_surface = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
         self._setup_gl()
