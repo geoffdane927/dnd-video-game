@@ -567,28 +567,39 @@ void main() { out_color = vec4(color, 1.0); }
                     enabled_extension_names=[xr.KHR_OPENGL_ENABLE_EXTENSION_NAME],
                 ),
             ) as context:
-                self._create_gl_resources()
-                hands, spaces, move_action, actions = self._create_actions(context, xr)
-                previous_frame = time.monotonic()
-                for frame_state in context.frame_loop():
-                    now = time.monotonic()
-                    dt = min(0.05, max(0.0, now - previous_frame))
-                    previous_frame = now
-                    self._handle_network()
-                    head, self.hand_poses, movement, buttons = self._read_actions(
-                        context, xr, frame_state, hands, spaces, move_action, actions
-                    )
-                    self._update_root(head, movement, dt)
-                    self._handle_buttons(buttons)
-                    self._rebuild_entities()
-                    GL.glBindVertexArray(self.vao)
-                    if self.terrain_dirty:
-                        self._upload_buffer(GL, self.terrain_vbo, self.terrain_vertices, GL.GL_STATIC_DRAW)
-                        self.terrain_dirty = False
-                    self._upload_buffer(GL, self.entity_vbo, self.entity_vertices, GL.GL_DYNAMIC_DRAW)
-                    GL.glBindVertexArray(0)
-                    for view in context.view_loop(frame_state):
-                        self._render_view(view, xr)
+                spaces = []
+                try:
+                    self._create_gl_resources()
+                    hands, spaces, move_action, actions = self._create_actions(context, xr)
+                    previous_frame = time.monotonic()
+                    for frame_state in context.frame_loop():
+                        now = time.monotonic()
+                        dt = min(0.05, max(0.0, now - previous_frame))
+                        previous_frame = now
+                        self._handle_network()
+                        head, self.hand_poses, movement, buttons = self._read_actions(
+                            context, xr, frame_state, hands, spaces, move_action, actions
+                        )
+                        self._update_root(head, movement, dt)
+                        self._handle_buttons(buttons)
+                        self._rebuild_entities()
+                        GL.glBindVertexArray(self.vao)
+                        if self.terrain_dirty:
+                            self._upload_buffer(GL, self.terrain_vbo, self.terrain_vertices, GL.GL_STATIC_DRAW)
+                            self.terrain_dirty = False
+                        self._upload_buffer(GL, self.entity_vbo, self.entity_vertices, GL.GL_DYNAMIC_DRAW)
+                        GL.glBindVertexArray(0)
+                        for view in context.view_loop(frame_state):
+                            self._render_view(view, xr)
+                finally:
+                    for space in spaces:
+                        xr.destroy_space(space)
+                    if self.terrain_vbo or self.entity_vbo:
+                        GL.glDeleteBuffers([buffer for buffer in (self.terrain_vbo, self.entity_vbo) if buffer])
+                    if self.vao:
+                        GL.glDeleteVertexArrays([self.vao])
+                    if self.program:
+                        GL.glDeleteProgram(self.program)
         finally:
             self.connection.close()
 
