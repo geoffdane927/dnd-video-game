@@ -515,7 +515,9 @@ class VRPreview:
                 self.xr_origin_yaw = head_yaw
                 self.xr_base_position = list(self.position)
                 self.xr_base_yaw = self.yaw
-            self.yaw = self.xr_base_yaw + head_yaw - self.xr_origin_yaw
+            yaw_delta = math.atan2(math.sin(head_yaw - self.xr_origin_yaw),
+                                  math.cos(head_yaw - self.xr_origin_yaw))
+            self.yaw = self.xr_base_yaw + yaw_delta
             stick = xr_sample.get("move", [0.0, 0.0])
             forward = float(stick[1]) if len(stick) == 2 else 0.0
             strafe = float(stick[0]) if len(stick) == 2 else 0.0
