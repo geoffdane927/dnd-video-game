@@ -48,6 +48,11 @@ class OpenXRTracking:
             from xr.utils.gl.glfw_util import GLFWOffscreenContextProvider
 
             create_info = xr.InstanceCreateInfo(
+                application_info=xr.ApplicationInfo(
+                    application_name="Dungeon Adventure", application_version=1,
+                    engine_name="Dungeon Adventure Player Client", engine_version=1,
+                    api_version=xr.PYOPENXR_CURRENT_API_VERSION,
+                ),
                 enabled_extension_names=[xr.KHR_OPENGL_ENABLE_EXTENSION_NAME],
             )
             with ContextObject(
