@@ -208,6 +208,7 @@ class Studio:
         self.mouse_look = False
         self.running = True
         self.ui_surface = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        self.terrain_display_list = 0
         self._setup_gl()
         self._rebuild_terrain()
 
@@ -241,67 +242,75 @@ class Studio:
         return (x * GRID_SPACING - half, float(self.world.heights[z, x]), z * GRID_SPACING - half)
 
     def _rebuild_terrain(self):
-        # Heightmap mesh is emitted each frame in this first prototype.
-        pass
+        """Compile static heightfield geometry once; rebuild only when terrain changes."""
+        if self.terrain_display_list:
+            glDeleteLists(self.terrain_display_list, 1)
+        display_list = glGenLists(1)
+        if not display_list:
+            self.terrain_display_list = 0
+            return
 
-    def _draw_terrain(self):
-        glColor3f(0.36, 0.43, 0.29)
-        glBegin(GL_TRIANGLES)
-        for z in range(GRID_SIZE - 1):
-            for x in range(GRID_SIZE - 1):
-                p00 = self._terrain_vertex(x, z)
-                p10 = self._terrain_vertex(x + 1, z)
-                p01 = self._terrain_vertex(x, z + 1)
-                p11 = self._terrain_vertex(x + 1, z + 1)
-                for tri in ((p00, p01, p10), (p10, p01, p11)):
-                    a, b, c = [np.asarray(v, dtype=np.float32) for v in tri]
-                    n = np.cross(b - a, c - a)
-                    length = np.linalg.norm(n)
-                    if length > 0:
-                        n /= length
-                    if n[1] < 0: n = -n
-                    glNormal3f(float(n[0]), float(n[1]), float(n[2]))
-                    for p in tri: glVertex3f(*p)
-        glEnd()
+        self.terrain_display_list = display_list
+        glNewList(display_list, GL_COMPILE)
+        half = (GRID_SIZE - 1) * GRID_SPACING * 0.5
 
-        # Subtle wire grid makes the editable surface legible.
+        def emit_heightfield(heights, origin_x, origin_z, color):
+            glColor3f(*color)
+            glBegin(GL_TRIANGLES)
+            for z in range(GRID_SIZE - 1):
+                for x in range(GRID_SIZE - 1):
+                    p00 = (origin_x + x * GRID_SPACING, float(heights[z, x]),
+                           origin_z + z * GRID_SPACING)
+                    p10 = (origin_x + (x + 1) * GRID_SPACING, float(heights[z, x + 1]),
+                           origin_z + z * GRID_SPACING)
+                    p01 = (origin_x + x * GRID_SPACING, float(heights[z + 1, x]),
+                           origin_z + (z + 1) * GRID_SPACING)
+                    p11 = (origin_x + (x + 1) * GRID_SPACING, float(heights[z + 1, x + 1]),
+                           origin_z + (z + 1) * GRID_SPACING)
+                    for tri in ((p00, p01, p10), (p10, p01, p11)):
+                        a, b, c = [np.asarray(vertex, dtype=np.float32) for vertex in tri]
+                        normal = np.cross(b - a, c - a)
+                        length = np.linalg.norm(normal)
+                        if length > 0:
+                            normal /= length
+                        if normal[1] < 0:
+                            normal = -normal
+                        glNormal3f(float(normal[0]), float(normal[1]), float(normal[2]))
+                        for vertex in tri:
+                            glVertex3f(*vertex)
+            glEnd()
+
+        emit_heightfield(self.world.heights, -half, -half, (0.36, 0.43, 0.29))
+
         glDisable(GL_LIGHTING)
         glColor4f(0.12, 0.18, 0.13, 0.22)
         glBegin(GL_LINES)
-        half = (GRID_SIZE - 1) * GRID_SPACING * 0.5
         for i in range(GRID_SIZE):
             x = i * GRID_SPACING - half
-            glVertex3f(x, 0.025, -half); glVertex3f(x, 0.025, half)
+            glVertex3f(x, 0.025, -half)
+            glVertex3f(x, 0.025, half)
             z = i * GRID_SPACING - half
-            glVertex3f(-half, 0.025, z); glVertex3f(half, 0.025, z)
+            glVertex3f(-half, 0.025, z)
+            glVertex3f(half, 0.025, z)
         glEnd()
 
-        # Draw all additional streamed chunks using the same 65x65 heightfield mesh.
         for key, chunk in self.terrain_chunks.items():
             heights = np.asarray(chunk.get("heights", []), dtype=np.float32)
             if heights.shape != (GRID_SIZE, GRID_SIZE):
                 continue
-            cx, cz = map(int, key.split(","))
+            try:
+                cx, cz = map(int, key.split(","))
+            except (TypeError, ValueError):
+                continue
             origin_x = -half + cx * (GRID_SIZE - 1) * GRID_SPACING
             origin_z = -half + cz * (GRID_SIZE - 1) * GRID_SPACING
-            glColor3f(0.34, 0.41, 0.28)
-            glBegin(GL_TRIANGLES)
-            for z in range(GRID_SIZE - 1):
-                for x in range(GRID_SIZE - 1):
-                    p00 = (origin_x + x * GRID_SPACING, float(heights[z, x]), origin_z + z * GRID_SPACING)
-                    p10 = (origin_x + (x + 1) * GRID_SPACING, float(heights[z, x + 1]), origin_z + z * GRID_SPACING)
-                    p01 = (origin_x + x * GRID_SPACING, float(heights[z + 1, x]), origin_z + (z + 1) * GRID_SPACING)
-                    p11 = (origin_x + (x + 1) * GRID_SPACING, float(heights[z + 1, x + 1]), origin_z + (z + 1) * GRID_SPACING)
-                    for tri in ((p00, p01, p10), (p10, p01, p11)):
-                        a, b, c = [np.asarray(v, dtype=np.float32) for v in tri]
-                        normal = np.cross(b - a, c - a)
-                        length = np.linalg.norm(normal)
-                        if length > 0: normal /= length
-                        if normal[1] < 0: normal = -normal
-                        glNormal3f(float(normal[0]), float(normal[1]), float(normal[2]))
-                        for vertex in tri: glVertex3f(*vertex)
-            glEnd()
+            emit_heightfield(heights, origin_x, origin_z, (0.34, 0.41, 0.28))
         glEnable(GL_LIGHTING)
+        glEndList()
+
+    def _draw_terrain(self):
+        if self.terrain_display_list:
+            glCallList(self.terrain_display_list)
 
     def _draw_entities(self):
         quad = gluNewQuadric()
@@ -580,6 +589,7 @@ class Studio:
         elif chunk_key in self.terrain_chunks:
             self.terrain_chunks[chunk_key]["heights"] = heights.tolist()
         changed = self._sync_chunk_edges(chunk_key)
+        self._rebuild_terrain()
         self._publish_terrain(chunk_key)
         for neighbor_key in changed:
             self._publish_terrain(neighbor_key)
@@ -720,6 +730,7 @@ class Studio:
             self._apply_server_entity(item)
         self.world.next_id = int(world.get("next_entity_id", self.world.next_id))
         if self.selected_entity_id not in [e.id for e in self.world.entities]: self.selected_entity_id = None
+        self._rebuild_terrain()
         self.status = "Connected: authoritative campaign state received."
 
     def _poll_network(self):
@@ -738,6 +749,7 @@ class Studio:
             elif kind == "terrain_chunks":
                 self.terrain_chunks.update({key: value for key, value in message.get("chunks", {}).items() if key != "0,0"})
                 self.requested_chunks.difference_update(message.get("chunks", {}).keys())
+                self._rebuild_terrain()
                 self.status = f"Loaded {len(message.get('chunks', {}))} terrain chunks."
             elif kind == "event":
                 event = message.get("event")
@@ -757,9 +769,11 @@ class Studio:
                     patch = np.asarray(data["heights"], dtype=np.float32)
                     z, x = int(data["z"]), int(data["x"])
                     self.world.heights[z:z + patch.shape[0], x:x + patch.shape[1]] = patch
+                    self._rebuild_terrain()
                 elif event == "terrain_chunk_created":
                     self.terrain_chunks[data["key"]] = data["chunk"]
                     self.available_chunks.add(data["key"])
+                    self._rebuild_terrain()
                 elif event == "terrain_chunk_changed":
                     key = data["key"]
                     chunk = self.terrain_chunks.get(key)
@@ -769,6 +783,7 @@ class Studio:
                         values = np.asarray(chunk["heights"], dtype=np.float32)
                         values[z:z + patch.shape[0], x:x + patch.shape[1]] = patch
                         chunk["heights"] = values.tolist()
+                        self._rebuild_terrain()
                     else:
                         self.last_chunk_center = None
                 elif event == "possession_changed":
