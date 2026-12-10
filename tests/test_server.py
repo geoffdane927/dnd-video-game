@@ -106,6 +106,50 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(entity["position"], [5.0, 0.0, 7.0])
         self.assertEqual(entity["rotation"], [0.0, 1.5, 0.0])
 
+    async def test_player_attack_uses_server_inventory_and_range(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "guard", "position": [0, 0, 0]
+        }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "goblin", "position": [1, 0, 0]
+        }))
+        player_id = self.session.clients[self.player]["id"]
+        await self.session.handle(self.dm, json.dumps({
+            "type": "set_player_entity", "player_id": player_id, "entity_id": 1
+        }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "give_item", "entity_id": 1, "item_id": "iron_sword"
+        }))
+        await self.session.handle(self.player, json.dumps({
+            "type": "player_attack", "target_id": 2, "item_id": "iron_sword"
+        }))
+        self.assertEqual(self.session.world["entities"]["2"]["health"], 12)
+
+    async def test_player_cannot_attack_without_assigned_character(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
+        }))
+        with self.assertRaisesRegex(ValueError, "assign a character"):
+            await self.session.handle(self.player, json.dumps({
+                "type": "player_attack", "target_id": 1, "item_id": "iron_sword"
+            }))
+
+    async def test_player_can_cast_area_spell_as_assigned_character(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "guard", "position": [0, 0, 0]
+        }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "goblin", "position": [2, 0, 0]
+        }))
+        player_id = self.session.clients[self.player]["id"]
+        await self.session.handle(self.dm, json.dumps({
+            "type": "set_player_entity", "player_id": player_id, "entity_id": 1
+        }))
+        await self.session.handle(self.player, json.dumps({
+            "type": "cast_spell", "caster_id": 1, "spell_id": "frost_nova"
+        }))
+        self.assertEqual(self.session.world["entities"]["2"]["health"], 25)
+
     async def test_hostile_ai_attacks_player_in_range(self):
         await self.session.handle(self.dm, json.dumps({
             "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
