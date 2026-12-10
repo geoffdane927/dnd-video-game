@@ -193,6 +193,14 @@ class Session:
             p = self.world["players"][client["id"]]
             p["health"] = p["max_health"]
             p["position"] = [0.0, 0.0, 0.0]
+            if p.get("entity_id") is not None:
+                avatar = self.entity(p["entity_id"])
+                avatar["health"] = avatar["max_health"]
+                avatar["alive"] = True
+                avatar["position"] = [0.0, 0.0, 0.0]
+                await self.emit("entity_healed", {"entity_id": avatar["id"],
+                                                  "amount": avatar["max_health"],
+                                                  "health": avatar["health"]})
             await self.emit("player_respawned", {"player": p})
             return
         if kind == "chat":
