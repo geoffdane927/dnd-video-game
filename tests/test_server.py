@@ -207,6 +207,25 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
             }))
         self.assertEqual(self.session.world["players"][player_id]["position"], [0.0, 0.0, 0.0])
 
+    async def test_player_rotation_is_wrapped_to_radians_range(self):
+        player_id = self.session.clients[self.player]["id"]
+        await self.session.handle(self.player, json.dumps({
+            "type": "player_state", "position": [0, 0, 0],
+            "rotation": [0, 7 * 3.141592653589793, -5 * 3.141592653589793]
+        }))
+        rotation = self.session.world["players"][player_id]["rotation"]
+        self.assertAlmostEqual(rotation[0], 0.0)
+        self.assertAlmostEqual(rotation[1], 3.141592653589793)
+        self.assertAlmostEqual(rotation[2], 3.141592653589793)
+        self.assertTrue(all(-3.141592653589793 <= angle <= 3.141592653589793 for angle in rotation))
+
+    async def test_non_finite_player_rotation_is_rejected(self):
+        with self.assertRaises(ValueError):
+            await self.session.handle(self.player, json.dumps({
+                "type": "player_state", "position": [0, 0, 0],
+                "rotation": [0, float("nan"), 0]
+            }))
+
     async def test_knocked_out_player_cannot_move(self):
         player_id = self.session.clients[self.player]["id"]
         self.session.world["players"][player_id]["health"] = 0
