@@ -9,7 +9,7 @@ import uuid
 import websockets
 
 URL = os.getenv("DND_URL", "ws://127.0.0.1:8765")
-TOKEN = os.getenv("DND_DM_TOKEN", "change-this-dm-token")
+TOKEN = os.getenv("DND_DM_TOKEN", "")
 
 
 async def main() -> None:
