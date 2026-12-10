@@ -1,7 +1,8 @@
+import asyncio
 import math
 import unittest
 
-from vr_client import WorldState, VRPreview
+from vr_client import PlayerConnection, WorldState, VRPreview
 
 
 def flat_chunk(height=0.0):
@@ -43,6 +44,14 @@ class WorldStateTests(unittest.TestCase):
         yaw, pitch = VRPreview._head_angles([0.0, math.sin(half), 0.0, math.cos(half)])
         self.assertAlmostEqual(yaw, -math.pi / 2.0)
         self.assertAlmostEqual(pitch, 0.0)
+
+    def test_player_reconnect_discards_queued_commands_from_old_session(self):
+        connection = PlayerConnection("ws://127.0.0.1:8765", "Test Player")
+        connection.outgoing = asyncio.Queue()
+        connection.outgoing.put_nowait({"type": "player_attack", "target_id": 99, "item_id": "iron_sword"})
+        connection.outgoing.put_nowait({"type": "player_respawn"})
+        connection._discard_pending_messages()
+        self.assertTrue(connection.outgoing.empty())
 
     def test_snapshot_builds_local_player_and_world(self):
         self.assertEqual(self.state.player["health"], 90)
