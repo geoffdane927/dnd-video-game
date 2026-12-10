@@ -205,6 +205,19 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual(position[2], 1.0)
         self.assertGreaterEqual(math.hypot(position[0] - 1.0, position[2]), 0.8)
 
+    async def test_server_sends_position_correction_after_collision(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "guard", "position": [1, 0, 0]
+        }))
+        self.session.clients[self.player]["last_pose_time"] = server.time.monotonic() - 1.0
+        await self.session.handle(self.player, json.dumps({
+            "type": "player_state", "position": [1, 0, 1], "rotation": [0, 0, 0]
+        }))
+        corrections = [m for m in self.player.messages if m.get("type") == "event"
+                       and m.get("event") == "player_state_corrected"]
+        self.assertEqual(len(corrections), 1)
+        self.assertEqual(corrections[0]["data"]["position"], [0.0, 0.0, 1.0])
+
     async def test_players_collide_with_each_other(self):
         second_player = FakeSocket()
         await self.session.handle(second_player, json.dumps({
