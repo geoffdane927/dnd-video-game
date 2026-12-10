@@ -3,6 +3,7 @@ import math
 import unittest
 
 from vr_client import PlayerConnection, WorldState, VRPreview
+from openxr_immersive import OpenXRImmersiveClient
 
 
 def flat_chunk(height=0.0):
@@ -88,6 +89,25 @@ class WorldStateTests(unittest.TestCase):
         connection.outgoing.put_nowait({"type": "player_respawn"})
         connection._discard_pending_messages()
         self.assertTrue(connection.outgoing.empty())
+
+    def test_immersive_terrain_mesh_builds_triangles_and_marks_dirty(self):
+        client = OpenXRImmersiveClient.__new__(OpenXRImmersiveClient)
+        client.world = self.state
+        client.terrain_dirty = False
+        client._rebuild_terrain()
+        self.assertTrue(client.terrain_dirty)
+        self.assertEqual(client.terrain_vertices.shape, (64 * 64 * 6, 6))
+        self.assertAlmostEqual(float(client.terrain_vertices[0][2]), 64.0)
+
+    def test_immersive_character_box_has_triangle_vertices_and_z_conversion(self):
+        vertices = []
+        OpenXRImmersiveClient._append_box(
+            vertices, center=(1.0, 2.0, 3.0), size=(2.0, 2.0, 2.0),
+            color=(1.0, 0.0, 0.0), yaw=0.0,
+        )
+        self.assertEqual(len(vertices), 36)
+        self.assertEqual(vertices[0][2], 4.0)
+        self.assertEqual(vertices[0][3:], (1.0, 0.0, 0.0))
 
     def test_snapshot_builds_local_player_and_world(self):
         self.assertEqual(self.state.player["health"], 90)
