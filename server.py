@@ -100,6 +100,8 @@ class Session:
         self.lock = asyncio.Lock()
         self.last_spell: dict[str, float] = {}
         self.last_attack: dict[str, float] = {}
+        self.dirty = False
+        self.last_saved_at = time.monotonic()
         self.load()
 
     def load(self) -> None:
@@ -171,6 +173,17 @@ class Session:
         temp = WORLD_PATH.with_suffix(".tmp")
         temp.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
         temp.replace(WORLD_PATH)
+        self.dirty = False
+        self.last_saved_at = time.monotonic()
+
+    async def save_if_dirty(self, force: bool = False) -> bool:
+        """Persist campaign changes periodically without writing for every network event."""
+        if not self.dirty:
+            return False
+        if not force and time.monotonic() - self.last_saved_at < 5.0:
+            return False
+        self.save()
+        return True
 
     async def send(self, ws: WebSocketServerProtocol, message: dict[str, Any]) -> None:
         await ws.send(json.dumps(message, separators=(",", ":")))
@@ -190,6 +203,7 @@ class Session:
 
     async def emit(self, event: str, data: dict[str, Any]) -> None:
         self.world["revision"] += 1
+        self.dirty = True
         await self.broadcast({"type": "event", "event": event, "revision": self.world["revision"], "data": data})
 
     def entity(self, entity_id: Any) -> dict[str, Any]:
@@ -1166,11 +1180,15 @@ class Session:
                     await asyncio.sleep(1 / TICK_RATE)
                     async with self.lock:
                         await self.ai_tick()
+                        await self.save_if_dirty()
             task = asyncio.create_task(ticker())
             try:
                 await asyncio.Future()
             finally:
                 task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                async with self.lock:
+                    await self.save_if_dirty(force=True)
 
 
 if __name__ == "__main__":
