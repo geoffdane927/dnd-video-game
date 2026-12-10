@@ -21,7 +21,9 @@ async def main() -> None:
             return
         print(f"Connected to {URL}. World: {welcome['world']['world_id']}")
         print("Commands: spawn <creature_id> <x> <y> <z> | ai <id> <mode> | possess <id> | release |")
-        print("          move <id> <x> <y> <z> | damage <id> <amount> | save | snapshot | quit")
+        print("          move <id> <x> <y> <z> | damage <id> <amount> | despawn <id> | give <id> <item> |")
+        print("          cast <caster_id> <spell_id> [target_id] | define-creature <id> <name> <health> <speed> <team> <damage> <aggro> |")
+        print("          define-item <id> <name> <type> <damage> <heal> <range> | define-spell <id> <name> <type> <damage> <heal> <range> <cooldown> | save | snapshot | quit")
         async def reader():
             async for raw in ws:
                 msg = json.loads(raw)
@@ -51,6 +53,25 @@ async def main() -> None:
                         msg = {"type": "move_entity", "entity_id": int(a[0]), "position": list(map(float, a[1:]))}
                     elif cmd == "damage" and len(a) == 2:
                         msg = {"type": "damage", "entity_id": int(a[0]), "amount": float(a[1])}
+                    elif cmd == "despawn" and len(a) == 1:
+                        msg = {"type": "despawn", "entity_id": int(a[0])}
+                    elif cmd == "give" and len(a) == 2:
+                        msg = {"type": "give_item", "entity_id": int(a[0]), "item_id": a[1]}
+                    elif cmd == "cast" and len(a) in (2, 3):
+                        msg = {"type": "cast_spell", "caster_id": int(a[0]), "spell_id": a[1],
+                               "target_id": int(a[2]) if len(a) == 3 else None}
+                    elif cmd == "define-creature" and len(a) == 7:
+                        msg = {"type": "define_creature", "definition_id": a[0],
+                               "definition": {"name": a[1], "max_health": int(a[2]), "speed": float(a[3]),
+                                              "team": a[4], "damage": float(a[5]), "aggro": float(a[6])}}
+                    elif cmd == "define-item" and len(a) == 6:
+                        msg = {"type": "define_item", "definition_id": a[0],
+                               "definition": {"name": a[1], "type": a[2], "damage": float(a[3]),
+                                              "heal": float(a[4]), "range": float(a[5])}}
+                    elif cmd == "define-spell" and len(a) == 7:
+                        msg = {"type": "define_spell", "definition_id": a[0],
+                               "definition": {"name": a[1], "type": a[2], "damage": float(a[3]),
+                                              "heal": float(a[4]), "range": float(a[5]), "cooldown": float(a[6])}}
                     elif cmd == "save":
                         msg = {"type": "save_world", "request_id": str(uuid.uuid4())}
                     elif cmd == "snapshot":
