@@ -33,9 +33,9 @@ CREATURES = {
     "dummy": {"name": "Training Dummy", "max_health": 1000, "speed": 0, "team": "neutral", "damage": 0, "aggro": 0, "visual": {"model_id": "training_dummy", "animation_set": "static", "color": "#95643e", "scale": 1.0}},
 }
 ITEMS = {
-    "iron_sword": {"name": "Iron Sword", "type": "weapon", "damage": 12, "range": 2.4, "visual": {"model_id": "iron_sword", "icon_id": "iron_sword_icon", "color": "#b8c0ca", "scale": 1.0}},
-    "wooden_staff": {"name": "Wooden Staff", "type": "weapon", "damage": 6, "range": 2.0, "visual": {"model_id": "wooden_staff", "icon_id": "wooden_staff_icon", "color": "#9b7448", "scale": 1.0}},
-    "health_potion": {"name": "Health Potion", "type": "consumable", "heal": 30, "visual": {"model_id": "health_potion", "icon_id": "health_potion_icon", "color": "#d94c61", "scale": 1.0}},
+    "iron_sword": {"name": "Iron Sword", "type": "weapon", "weapon_class": "melee", "damage": 12, "range": 2.4, "cooldown": 0.55, "visual": {"model_id": "iron_sword", "icon_id": "iron_sword_icon", "color": "#b8c0ca", "scale": 1.0}},
+    "wooden_staff": {"name": "Wooden Staff", "type": "weapon", "weapon_class": "melee", "damage": 6, "range": 2.0, "cooldown": 0.7, "visual": {"model_id": "wooden_staff", "icon_id": "wooden_staff_icon", "color": "#9b7448", "scale": 1.0}},
+    "shortbow": {"name": "Shortbow", "type": "weapon", "weapon_class": "bow", "damage": 9, "range": 18.0, "cooldown": 1.6, "projectile_speed": 22.0, "visual": {"model_id": "shortbow", "icon_id": "shortbow_icon", "color": "#8a6039", "scale": 1.0}},\n    "health_potion": {"name": "Health Potion", "type": "consumable", "heal": 30, "visual": {"model_id": "health_potion", "icon_id": "health_potion_icon", "color": "#d94c61", "scale": 1.0}},
 }
 SPELLS = {
     "fire_bolt": {"name": "Fire Bolt", "type": "projectile", "damage": 18, "range": 24, "cooldown": 2.0, "visual": {"effect_id": "fire_bolt", "particle_style": "flame", "color": "#ff7138"}},
@@ -549,10 +549,25 @@ class Session:
                 raise ValueError("Attack is on cooldown")
             self.last_attack[attack_key] = now
             damage = max(0.0, min(10000.0, float(item.get("damage", 0))))
+            if target.get("blocking_until", 0.0) > now:
+                damage *= 0.2
+                await self.emit("combat_action", {"actor_id": target["id"], "action": "block_impact",
+                                                   "weapon_id": target.get("equipped_weapon"),
+                                                   "target_id": attacker["id"], "duration": 0.25})
             target["health"] = max(0.0, target["health"] - damage)
             target["alive"] = target["health"] > 0
             await self.emit("entity_damaged", {"entity_id": target["id"], "amount": damage,
                                                "health": target["health"], "alive": target["alive"]})
+            action = "bow_release" if item.get("weapon_class") == "bow" else "slash"
+            await self.emit("combat_action", {"actor_id": attacker["id"], "action": action,
+                                               "weapon_id": item_id, "target_id": target["id"],
+                                               "origin": attacker["position"], "target_position": target["position"],
+                                               "duration": 0.55})
+            if item.get("weapon_class") == "bow":
+                await self.emit("projectile_fired", {"shooter_id": attacker["id"], "target_id": target["id"],
+                                                      "weapon_id": item_id, "origin": attacker["position"],
+                                                      "target_position": target["position"],
+                                                      "speed": item.get("projectile_speed", 22.0), "damage": damage})
             await self.emit("player_attack", {"attacker_id": attacker["id"], "target_id": target["id"],
                                               "item_id": item_id, "damage": damage})
         elif kind == "use_item":
@@ -711,6 +726,7 @@ class Session:
 
     async def ai_tick(self) -> None:
         assigned_ids = {p.get("entity_id") for p in self.world["players"].values() if p.get("entity_id") is not None}
+        now = time.monotonic()
         for entity in list(self.world["entities"].values()):
             if (not entity.get("alive", True) or entity.get("possessed_by")
                     or entity["id"] in assigned_ids
@@ -718,6 +734,10 @@ class Session:
                 continue
             definition = self.world["definitions"]["creatures"].get(entity["definition_id"], {})
             speed = float(definition.get("speed", 2.0))
+            if entity.get("blocking_until", 0.0) and entity["blocking_until"] <= now:
+                entity["blocking_until"] = 0.0
+                await self.emit("combat_action", {"actor_id": entity["id"], "action": "block_end",
+                                                   "weapon_id": entity.get("equipped_weapon")})
             if entity["ai_mode"] == "hostile":
                 players = [p for p in self.world["players"].values() if p.get("health", 0) > 0]
                 if players:
@@ -727,40 +747,59 @@ class Session:
                         weapon = self._equipped_weapon(entity)
                         if weapon:
                             weapon_id, weapon_def = weapon
+                            is_bow = weapon_def.get("weapon_class") == "bow"
                             reach = max(0.5, float(weapon_def.get("range", 2.0)))
-                            if target_distance > reach * 0.85:
+                            desired_distance = reach * (0.72 if is_bow else 0.82)
+                            if target_distance > desired_distance:
                                 self._move_toward(entity, target["position"], speed / TICK_RATE)
-                            else:
-                                attack_key = f"npc:{entity['id']}:{target['id']}:{weapon_id}"
-                                now = time.monotonic()
-                                cooldown = max(0.1, min(30.0, float(weapon_def.get("cooldown", 0.55))))
-                                if now - self.last_attack.get(attack_key, 0.0) >= cooldown:
+                            elif is_bow:
+                                key = f"npc:{entity['id']}:{target['id']}:{weapon_id}"
+                                cooldown = max(0.1, min(30.0, float(weapon_def.get("cooldown", 1.6))))
+                                if now - self.last_attack.get(key, 0.0) >= cooldown:
+                                    self.last_attack[key] = now
                                     damage = max(0.0, min(10000.0, float(weapon_def.get("damage", 0))))
+                                    origin = list(entity["position"]); destination = list(target["position"])
+                                    await self.emit("combat_action", {"actor_id": entity["id"],
+                                        "action": "bow_draw", "weapon_id": weapon_id,
+                                        "target_player_id": target["id"], "duration": 0.45})
+                                    await self.emit("combat_action", {"actor_id": entity["id"],
+                                        "action": "bow_release", "weapon_id": weapon_id,
+                                        "target_player_id": target["id"], "origin": origin,
+                                        "target_position": destination, "duration": 0.25})
+                                    await self.emit("projectile_fired", {"shooter_id": entity["id"],
+                                        "target_player_id": target["id"], "weapon_id": weapon_id,
+                                        "projectile_id": str(uuid.uuid4()), "origin": origin,
+                                        "target_position": destination,
+                                        "speed": weapon_def.get("projectile_speed", 22.0),
+                                        "damage": damage})
                                     target["health"] = max(0, target["health"] - damage)
-                                    self.last_attack[attack_key] = now
-                                    await self.emit("player_damaged", {
-                                        "client_id": target["id"], "entity_id": entity["id"],
-                                        "item_id": weapon_id, "amount": damage,
-                                        "health": target["health"], "knocked_out": target["health"] <= 0
-                                    })
-                                    await self.emit("npc_attack", {
-                                        "attacker_id": entity["id"], "target_player_id": target["id"],
-                                        "item_id": weapon_id, "damage": damage
-                                    })
-                        elif target_distance > 1.6:
-                            self._move_toward(entity, target["position"], speed / TICK_RATE)
-                        else:
-                            attack_key = f"{entity['id']}:{target['id']}"
-                            now = time.monotonic()
-                            if now - self.last_attack.get(attack_key, 0.0) >= 1.25:
-                                damage = max(0.0, float(definition.get("damage", 0)))
-                                target["health"] = max(0, target["health"] - damage)
-                                self.last_attack[attack_key] = now
-                                await self.emit("player_damaged", {
-                                    "client_id": target["id"], "entity_id": entity["id"],
-                                    "amount": damage, "health": target["health"],
-                                    "knocked_out": target["health"] <= 0
-                                })
+                                    await self.emit("player_damaged", {"client_id": target["id"],
+                                        "entity_id": entity["id"], "item_id": weapon_id,
+                                        "amount": damage, "health": target["health"],
+                                        "knocked_out": target["health"] <= 0})
+                            else:
+                                key = f"npc:{entity['id']}:{target['id']}:{weapon_id}"
+                                cooldown = max(0.1, min(30.0, float(weapon_def.get("cooldown", 0.55))))
+                                if now - self.last_attack.get(key, 0.0) >= cooldown:
+                                    self.last_attack[key] = now
+                                    damage = max(0.0, min(10000.0, float(weapon_def.get("damage", 0))))
+                                    await self.emit("combat_action", {"actor_id": entity["id"],
+                                        "action": "slash", "weapon_id": weapon_id,
+                                        "target_player_id": target["id"], "origin": entity["position"],
+                                        "target_position": target["position"], "duration": 0.55})
+                                    target["health"] = max(0, target["health"] - damage)
+                                    await self.emit("player_damaged", {"client_id": target["id"],
+                                        "entity_id": entity["id"], "item_id": weapon_id,
+                                        "amount": damage, "health": target["health"],
+                                        "knocked_out": target["health"] <= 0})
+                                # Briefly raise a sword/staff guard between attacks when a player is close.
+                                if (target_distance < 3.2 and entity.get("blocking_until", 0.0) <= now
+                                        and now >= entity.get("next_block_time", 0.0)):
+                                    entity["blocking_until"] = now + 0.65
+                                    entity["next_block_time"] = now + 2.4
+                                    await self.emit("combat_action", {"actor_id": entity["id"],
+                                        "action": "block_start", "weapon_id": weapon_id,
+                                        "target_player_id": target["id"], "duration": 0.65})
             elif entity["ai_mode"] == "follow":
                 target = self.world["entities"].get(str(entity.get("ai_target")))
                 if target and distance(entity["position"], target["position"]) > 1.5:
@@ -788,22 +827,6 @@ class Session:
                 await self.broadcast({"type": "event", "event": "entity_state", "data": {
                     "entity_id": entity["id"], "position": entity["position"],
                     "rotation": entity["rotation"]}})
-
-    def _equipped_weapon(self, entity: dict[str, Any]):
-        """Return the equipped weapon definition, or auto-equip the strongest owned weapon."""
-        items = self.world["definitions"]["items"]
-        inventory = entity.get("inventory", [])
-        equipped = entity.get("equipped_weapon")
-        if equipped in inventory and equipped in items and items[equipped].get("type") == "weapon":
-            return equipped, items[equipped]
-        candidates = [(item_id, items[item_id]) for item_id in inventory
-                      if item_id in items and items[item_id].get("type") == "weapon"]
-        if not candidates:
-            entity.pop("equipped_weapon", None)
-            return None
-        weapon_id, weapon_def = max(candidates, key=lambda pair: float(pair[1].get("damage", 0)))
-        entity["equipped_weapon"] = weapon_id
-        return weapon_id, weapon_def
 
     def _move_toward(self, entity: dict[str, Any], target: list[float], step: float) -> None:
         dx, dz = target[0] - entity["position"][0], target[2] - entity["position"][2]
