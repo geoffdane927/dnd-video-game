@@ -1,0 +1,103 @@
+import unittest
+
+from vr_client import WorldState
+
+
+def flat_chunk(height=0.0):
+    return {
+        "chunk_x": 0, "chunk_z": 0, "size": 65, "spacing": 2.0,
+        "heights": [[height for _ in range(65)] for _ in range(65)],
+    }
+
+
+class WorldStateTests(unittest.TestCase):
+    def setUp(self):
+        self.state = WorldState()
+        self.state.load_snapshot({
+            "revision": 10,
+            "entities": {"1": {
+                "id": 1, "definition_id": "goblin", "position": [2, 0, 3],
+                "rotation": [0, 0, 0], "health": 24, "alive": True, "team": "hostile",
+            }},
+            "players": {"player-a": {
+                "id": "player-a", "name": "Avery", "position": [0, 0, 0],
+                "rotation": [0, 0, 0], "health": 90, "max_health": 100,
+                "entity_id": None,
+            }},
+            "definitions": {
+                "creatures": {"goblin": {"name": "Goblin"}},
+                "items": {}, "spells": {},
+            },
+            "terrain": {
+                "chunks": {"0,0": flat_chunk()},
+                "available_chunks": ["0,0"],
+            },
+        }, "player-a")
+
+    def test_snapshot_builds_local_player_and_world(self):
+        self.assertEqual(self.state.player["health"], 90)
+        self.assertIn("1", self.state.entities)
+        self.assertEqual(self.state.available_chunks, ["0,0"])
+
+    def test_entity_spawn_move_damage_and_despawn(self):
+        self.assertTrue(self.state.apply_event("entity_spawned", {
+            "entity": {"id": 2, "position": [5, 0, 5], "alive": True}
+        }, 11))
+        self.assertTrue(self.state.apply_event("entity_state", {
+            "entity_id": 2, "position": [6, 0, 5], "rotation": [0, 1, 0]
+        }))
+        self.assertEqual(self.state.entities["2"]["position"], [6, 0, 5])
+        self.assertTrue(self.state.apply_event("entity_damaged", {
+            "entity_id": 2, "health": 0, "alive": False
+        }, 12))
+        self.assertFalse(self.state.entities["2"]["alive"])
+        self.assertTrue(self.state.apply_event("entity_despawned", {"entity_id": 2}, 13))
+        self.assertNotIn("2", self.state.entities)
+
+    def test_revision_gap_requests_resynchronization(self):
+        self.assertFalse(self.state.apply_event("entity_despawned", {"entity_id": 1}, 12))
+        self.assertIn("1", self.state.entities)
+        self.assertEqual(self.state.revision, 10)
+
+    def test_player_correction_and_health_events_update_local_player(self):
+        self.assertTrue(self.state.apply_event("player_state_corrected", {
+            "player_id": "player-a", "position": [1, 0, 2],
+            "rotation": [0, 1.5, 0],
+        }))
+        self.assertEqual(self.state.player["position"], [1, 0, 2])
+        self.assertTrue(self.state.apply_event("player_damaged", {
+            "client_id": "player-a", "health": 0, "knocked_out": True,
+        }))
+        self.assertTrue(self.state.knocked_out)
+        self.assertTrue(self.state.apply_event("player_respawned", {
+            "player": {"id": "player-a", "health": 100, "max_health": 100,
+                       "position": [0, 0, 0], "rotation": [0, 0, 0]},
+        }))
+        self.assertFalse(self.state.knocked_out)
+
+    def test_terrain_height_uses_bilinear_chunk_sampling(self):
+        chunk = flat_chunk()
+        for z in range(65):
+            for x in range(65):
+                chunk["heights"][z][x] = float(x + z)
+        self.state.chunks["0,0"] = chunk
+        self.assertAlmostEqual(self.state.terrain_height(-63, -63), 1.0)
+        self.assertAlmostEqual(self.state.terrain_height(-62, -62), 2.0)
+
+    def test_terrain_patch_updates_chunk_data(self):
+        self.state.apply_event("terrain_chunk_changed", {
+            "key": "0,0", "x": 2, "z": 3, "heights": [[7.0, 8.0], [9.0, 10.0]],
+        })
+        self.assertEqual(self.state.chunks["0,0"]["heights"][3][2:4], [7.0, 8.0])
+        self.assertEqual(self.state.chunks["0,0"]["heights"][4][2:4], [9.0, 10.0])
+
+    def test_definition_updates_are_routed_by_category(self):
+        self.state.apply_event("definition_updated", {
+            "category": "spell", "id": "arc_bolt",
+            "definition": {"name": "Arc Bolt", "damage": 12},
+        }, 11)
+        self.assertEqual(self.state.definitions["spells"]["arc_bolt"]["damage"], 12)
+
+
+if __name__ == "__main__":
+    unittest.main()
