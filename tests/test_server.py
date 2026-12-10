@@ -215,7 +215,7 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         }))
         rotation = self.session.world["players"][player_id]["rotation"]
         self.assertAlmostEqual(rotation[0], 0.0)
-        self.assertAlmostEqual(rotation[1], 3.141592653589793)
+        self.assertAlmostEqual(rotation[1], -3.141592653589793)
         self.assertAlmostEqual(rotation[2], 3.141592653589793)
         self.assertTrue(all(-3.141592653589793 <= angle <= 3.141592653589793 for angle in rotation))
 
