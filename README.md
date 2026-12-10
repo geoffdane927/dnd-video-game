@@ -212,7 +212,7 @@ Dungeon Master desktop editor (Python / Pygame / PyOpenGL)
 
 The authoritative server campaign is saved to \`worlds/server_world.json\` by default (or the path in \`DND_WORLD\`). Offline editor campaigns are saved separately to \`worlds/campaign_world.json\` and are restored automatically when the editor starts. The graphical editor and server run as separate processes, but the editor can connect to the server using `DND_SERVER_URL` and `DND_DM_TOKEN` to load the authoritative snapshot, publish terrain/entity edits, and receive changes from connected clients. Offline mode continues to use a local editor world.
 
-## Player client (desktop preview)
+## Player client (desktop and OpenXR)
 
 A first-person player client is included in `vr_client.py`. It connects as a normal player (no Dungeon Master token), receives the authoritative world snapshot, replicates entities/players/terrain changes, requests nearby terrain chunks, detects revision gaps and requests a fresh snapshot, and sends player poses at 15 Hz. It includes local first-person movement/jumping for preview, basic entity rendering, server-authoritative attacks, spell requests, healing items, knockout/respawn, and automatic reconnect.
 
