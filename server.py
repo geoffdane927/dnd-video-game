@@ -320,6 +320,20 @@ class Session:
             clean_heights = [[float(v) for v in row] for row in heights_chunk]
             if not all(math.isfinite(v) and abs(v) <= 10000 for row in clean_heights for v in row):
                 raise ValueError("Chunk heights must be finite and within +/-10000")
+            if "heights" not in msg:
+                chunks = self.world["terrain"]["chunks"]
+                west = chunks.get(f"{chunk_x - 1},{chunk_z}")
+                east = chunks.get(f"{chunk_x + 1},{chunk_z}")
+                north = chunks.get(f"{chunk_x},{chunk_z - 1}")
+                south = chunks.get(f"{chunk_x},{chunk_z + 1}")
+                if west:
+                    for row in range(65): clean_heights[row][0] = west["heights"][row][64]
+                if east:
+                    for row in range(65): clean_heights[row][64] = east["heights"][row][0]
+                if north:
+                    clean_heights[0] = list(north["heights"][64])
+                if south:
+                    clean_heights[64] = list(south["heights"][0])
             chunk = {"chunk_x": chunk_x, "chunk_z": chunk_z, "size": 65,
                      "spacing": float(self.world["terrain"]["spacing"]), "heights": clean_heights}
             self.world["terrain"]["chunks"][key] = chunk
