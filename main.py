@@ -11,7 +11,7 @@ import numpy as np
 import pygame
 from pygame.locals import DOUBLEBUF, OPENGL, QUIT, KEYDOWN, MOUSEBUTTONDOWN, MOUSEBUTTONUP, MOUSEMOTION
 from OpenGL.GL import *
-from OpenGL.GLU import gluPerspective, gluLookAt, gluSphere, gluNewQuadric, gluDeleteQuadric
+from OpenGL.GLU import gluPerspective, gluLookAt, gluSphere, gluNewQuadric, gluDeleteQuadric, gluCylinder
 from network_client import NetworkClient
 
 
@@ -221,16 +221,93 @@ class Studio:
         glEnable(GL_LIGHTING)
 
     def _draw_entities(self):
+        quad = gluNewQuadric()
+        selected_id = self.selected_entity_id
         for entity in self.world.entities:
             glPushMatrix()
             glTranslatef(*entity.position)
-            color = (0.35, 0.72, 0.30) if entity.kind == "Goblin" else (0.35, 0.48, 0.78)
-            if entity.kind == "Training Dummy": color = (0.62, 0.42, 0.22)
-            glColor3f(*color)
-            quad = gluNewQuadric()
-            gluSphere(quad, 0.72 if entity.kind != "Training Dummy" else 0.55, 16, 12)
-            gluDeleteQuadric(quad)
+            is_dummy = "dummy" in entity.kind.lower()
+            is_goblin = "goblin" in entity.kind.lower()
+            is_guard = "guard" in entity.kind.lower()
+            if is_dummy:
+                body = (0.58, 0.34, 0.16)
+            elif is_goblin:
+                body = (0.20, 0.58, 0.23)
+            elif is_guard:
+                body = (0.30, 0.43, 0.68)
+            else:
+                body = (0.52, 0.48, 0.62)
+
+            if is_dummy:
+                glColor3f(*body)
+                glPushMatrix()
+                glTranslatef(0, 0.9, 0)
+                glScalef(0.16, 0.95, 0.16)
+                gluSphere(quad, 1.0, 12, 8)
+                glPopMatrix()
+                glPushMatrix()
+                glTranslatef(0, 1.15, 0)
+                glScalef(0.85, 0.12, 0.14)
+                gluSphere(quad, 1.0, 12, 8)
+                glPopMatrix()
+                glColor3f(0.28, 0.20, 0.14)
+                glPushMatrix()
+                glTranslatef(0, 0.12, 0)
+                glScalef(0.24, 0.12, 0.24)
+                gluSphere(quad, 1.0, 12, 8)
+                glPopMatrix()
+            else:
+                # Procedural low-poly humanoid proxy: torso, head, arms and legs.
+                glColor3f(*body)
+                glPushMatrix()
+                glTranslatef(0, 0.88, 0)
+                glScalef(0.38 if not is_goblin else 0.31, 0.52, 0.24)
+                gluSphere(quad, 1.0, 12, 8)
+                glPopMatrix()
+                glPushMatrix()
+                glTranslatef(0, 1.58 if not is_goblin else 1.43, 0)
+                glScalef(0.27 if not is_goblin else 0.25, 0.31, 0.25)
+                gluSphere(quad, 1.0, 12, 8)
+                glPopMatrix()
+                # Arms and legs use tapered OpenGL cylinders.
+                glColor3f(*(tuple(min(1.0, c * 0.78) for c in body)))
+                for x in (-0.48, 0.48):
+                    glPushMatrix()
+                    glTranslatef(x, 0.48, 0)
+                    glRotatef(-90, 1, 0, 0)
+                    gluCylinder(quad, 0.105, 0.085, 0.62, 8, 1)
+                    glPopMatrix()
+                for x in (-0.19, 0.19):
+                    glPushMatrix()
+                    glTranslatef(x, 0.05, 0)
+                    glRotatef(-90, 1, 0, 0)
+                    gluCylinder(quad, 0.13, 0.10, 0.55, 8, 1)
+                    glPopMatrix()
+                glColor3f(0.12, 0.10, 0.08)
+                glPushMatrix()
+                glTranslatef(0, 0.02, 0.08)
+                glScalef(0.32, 0.10, 0.42)
+                gluSphere(quad, 1.0, 8, 6)
+                glPopMatrix()
+                if is_guard:
+                    glColor3f(0.68, 0.70, 0.74)
+                    glPushMatrix()
+                    glTranslatef(0, 1.83, 0)
+                    glScalef(0.30, 0.10, 0.29)
+                    gluSphere(quad, 1.0, 10, 6)
+                    glPopMatrix()
+
+            if entity.id == selected_id:
+                glDisable(GL_LIGHTING)
+                glColor3f(1.0, 0.82, 0.18)
+                glPushMatrix()
+                glTranslatef(0, 0.95, 0)
+                glScalef(0.72, 1.0, 0.72)
+                gluSphere(quad, 1.0, 12, 8)
+                glPopMatrix()
+                glEnable(GL_LIGHTING)
             glPopMatrix()
+        gluDeleteQuadric(quad)
 
     def _draw_ui(self):
         s = self.ui_surface
