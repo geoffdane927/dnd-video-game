@@ -504,17 +504,24 @@ class VRPreview:
         if not weapon:
             self.status = "Your character has no weapon."
             return
-        candidates = [e for e in self.world.entities.values()
-                      if e.get("alive", True) and e.get("team") == "hostile"
-                      and str(e.get("id")) != str(entity_id)]
-        if not candidates:
-            self.status = "No living hostile target nearby."
-            return
-        target = min(candidates, key=lambda e: math.dist(self.position, e.get("position", [0,0,0])))
         reach = float(self.world.definitions["items"].get(weapon, {}).get("range", 2.0))
-        if math.dist(self.position, target.get("position", [0,0,0])) > reach:
-            self.status = "Target is out of range."
+        forward = (math.sin(self.yaw), math.cos(self.yaw))
+        candidates = []
+        for candidate in self.world.entities.values():
+            if (not candidate.get("alive", True) or candidate.get("team") != "hostile"
+                    or str(candidate.get("id")) == str(entity_id)):
+                continue
+            target_position = candidate.get("position", [0, 0, 0])
+            dx, dz = target_position[0] - self.position[0], target_position[2] - self.position[2]
+            distance = math.dist(self.position, target_position)
+            horizontal = math.hypot(dx, dz)
+            facing = ((dx * forward[0] + dz * forward[1]) / horizontal) if horizontal > 1e-5 else 1.0
+            if distance <= reach and facing > 0.35:
+                candidates.append((facing, distance, candidate))
+        if not candidates:
+            self.status = "No hostile target in front and within weapon range."
             return
+        target = max(candidates, key=lambda entry: (entry[0], -entry[1]))[2]
         self.connection.send({"type": "player_attack", "target_id": target["id"], "item_id": weapon})
         self.status = f"Attacking {target.get('name', 'target')}..."
 
