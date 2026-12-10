@@ -1,31 +1,116 @@
 # Dungeon Master Studio
 
-A custom Python 3D Dungeon Master editor for a multiplayer fantasy sandbox. **This project does not use a game engine.** It uses Pygame for the window/input layer and PyOpenGL for direct OpenGL rendering.
+A Python-based Dungeon Master editor and authoritative multiplayer server for a fantasy sandbox. **No game engine is used.** The desktop editor uses Pygame for window/input and PyOpenGL for direct OpenGL rendering. The session server uses Python asyncio and WebSockets. VR clients can be written in any engine or language.
 
-## Current prototype
+## What is included
 
-- Free-flying 3D editor camera.
-- Procedural sculptable heightmap terrain.
-- Raise, lower, smooth, and flatten brushes.
-- Spawn simple goblin, guard, and training-dummy placeholders.
-- Save/load terrain and entity data as JSON.
-- No Godot, Unity, Unreal, or embedded engine.
+- Free-flying 3D Dungeon Master camera.
+- Procedural heightmap terrain with raise, lower, smooth, and flatten brushes.
+- Goblin, guard, and training-dummy editor placeholders.
+- JSON world save/load.
+- Authoritative WebSocket multiplayer server with player sessions, snapshots, ordered world revisions, chat, player pose replication, and DM authentication.
+- Server commands for spawning/despawning creatures, AI mode changes, direct possession/release, entity movement/damage, terrain patches, inventory grants, and spell casting.
+- Runtime creature, item, and spell definitions.
+- Simple server-side NPC wander, follow, and hostile target-seeking behavior.
+- Command-line Dungeon Master client for testing without a VR headset.
+- Full engine-independent VR networking contract in [vr_protocol.md](vr_protocol.md).
 
 ## Requirements
 
-- Python 3.10+
-- A desktop system with OpenGL 2.1 or newer drivers.
+- Python 3.10–3.12 recommended.
+- Desktop OpenGL 2.1+ driver for the editor.
+- A local network connection for multiplayer.
 
-## Install and run
+## Install
 
-```bash
+Windows:
+
+\`\`\`powershell
+git clone https://github.com/geoffdane927/dnd-video-game.git
+cd dnd-video-game
+py -m venv .venv
+.venv\Scripts\activate
+py -m pip install --upgrade pip
+py -m pip install -r requirements.txt
+\`\`\`
+
+Linux:
+
+\`\`\`bash
+git clone https://github.com/geoffdane927/dnd-video-game.git
+cd dnd-video-game
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
+\`\`\`
+
+## Run the Dungeon Master editor
+
+\`\`\`bash
 python main.py
-```
+\`\`\`
 
-On Windows, run these commands from the repository directory. If the OpenGL window fails to open, update the graphics driver.
+The editor is currently a standalone local authoring window. Its current UI controls are listed below. The authoritative network server runs as a separate process; the next integration step is to make terrain/entity edits in the graphical editor publish live commands automatically.
 
-## Controls
+## Run the multiplayer server
+
+Open another terminal in the project folder, activate the same virtual environment, then set a private DM token and start the server.
+
+Windows PowerShell:
+
+\`\`\`powershell
+$env:DND_DM_TOKEN = "replace-this-with-a-long-random-secret"
+$env:DND_HOST = "0.0.0.0"
+$env:DND_PORT = "8765"
+python server.py
+\`\`\`
+
+Linux:
+
+\`\`\`bash
+export DND_DM_TOKEN="replace-this-with-a-long-random-secret"
+export DND_HOST="0.0.0.0"
+export DND_PORT="8765"
+python server.py
+\`\`\`
+
+The server listens on port 8765 by default. For a same-PC test use \`ws://127.0.0.1:8765\`. For a VR headset on the same Wi-Fi/LAN, use the PC's LAN IPv4 address, e.g. \`ws://192.168.1.20:8765\` (replace with the actual PC address). Allow inbound TCP 8765 in the PC firewall for a private network. Do not expose this prototype server directly to the public internet.
+
+## Test the server without VR
+
+In a third terminal:
+
+Windows PowerShell:
+\`\`\`powershell
+$env:DND_DM_TOKEN = "the-same-secret-used-by-server"
+python dm_client.py
+\`\`\`
+
+Linux:
+\`\`\`bash
+export DND_DM_TOKEN="the-same-secret-used-by-server"
+python dm_client.py
+\`\`\`
+
+Try these commands in the DM console:
+
+\`\`\`text
+spawn goblin 4 0 8
+spawn wolf 10 0 12
+ai 1 hostile
+ai 2 wander
+possess 1
+move 1 2 0 2
+release
+damage 2 10
+save
+snapshot
+\`\`\`
+
+The initial creature templates are \`goblin\`, \`guard\`, \`wolf\`, \`skeleton\`, and \`dummy\`. Available starter items are \`iron_sword\`, \`wooden_staff\`, and \`health_potion\`; starter spells are \`fire_bolt\`, \`heal\`, and \`frost_nova\`.
+
+## Editor controls
 
 - **W/A/S/D** — move the editor camera
 - **Q / E** — fly down / up
@@ -35,45 +120,41 @@ On Windows, run these commands from the repository directory. If the OpenGL wind
 - **1 / 2 / 3 / 4** — Raise / Lower / Smooth / Flatten
 - **[ / ]** — decrease / increase brush radius
 - **- / +** — decrease / increase brush strength
-- **F5** — save world
-- **F9** — load world
-- **Esc** — release mouse capture / quit from menu
+- **F5** — save editor world
+- **F9** — load editor world
+- **Esc** — release mouse capture / quit
 
-The left-side editor panel also contains tool and entity-spawn buttons.
+## Networking for the VR developer
 
-## Save data
+Read [vr_protocol.md](vr_protocol.md). It defines the connection handshake, DM/player roles, message schemas, authoritative server behavior, snapshot/revision recovery, world coordinate conventions, event names, and the recommended client networking loop.
 
-World files are saved under `worlds/` in the project directory. The default world is `worlds/campaign_world.json`.
+The short version:
+1. Connect a WebSocket to the host PC.
+2. Send \`{"type":"hello","role":"player","name":"Player"}\`.
+3. Wait for \`welcome\`; build the scene from the supplied world snapshot.
+4. Apply incoming \`event\` messages on the game thread.
+5. Send player root position/rotation in \`player_state\` messages at 10–20 Hz.
+6. Re-request a snapshot after reconnect or a revision gap.
 
-## Architecture direction
+The VR client should map server \`definition_id\` values to its own models, materials, animation controllers, and sounds. It should not depend on Python classes or server-side assets.
 
-```text
-Python Dungeon Master Studio
-  ├── Custom OpenGL renderer
-  ├── Free-fly editor camera
-  ├── Terrain chunk/heightmap system (prototype: one heightmap)
-  ├── Entity & AI director (spawn placeholders first)
-  ├── Item / spell / creature authoring tools
-  └── Campaign manager
-             |
-      Versioned JSON protocol
-             |
-  Authoritative session server
-             |
-  Engine-independent VR client(s)
-```
+## Data and architecture
 
-The future VR client should not need to load Python classes or engine resources. It should consume stable entity IDs, transforms, stats, and gameplay events through a documented network protocol.
+\`\`\`text
+Dungeon Master desktop editor (Python / Pygame / PyOpenGL)
+                 |
+          Authoritative session server (Python / asyncio / WebSocket)
+                 |
+       +---------+----------+
+       |                    |
+   VR player 1          VR player 2 ...
+ (any engine)           (any engine)
+\`\`\`
 
-## Roadmap
+Server world data is saved to \`worlds/campaign_world.json\`. The graphical editor currently saves its own compatible terrain/entity JSON file; the graphical editor and server are separate processes and do not yet live-sync edits. Use the DM console or VR protocol commands to author and test network state.
 
-1. **Editor foundation (this commit):** camera, terrain sculpting, entity placeholders, save/load.
-2. Terrain chunk streaming, proper ray/triangle picking, undo/redo, materials and lighting.
-3. Entity selection, direct possession, AI behavior trees/state machines.
-4. Weapon, monster, spell, item, and ability authoring.
-5. Authoritative multiplayer server and versioned client protocol.
-6. VR-client integration with the separate VR developer's engine.
+## Current limitations — read before treating it as a finished game
 
-## Important prototype limitations
+This is now a usable **networked prototype foundation**, not a finished commercial-scale RPG. The renderer still uses placeholder entity spheres and a single heightmap; there are no production character models, skeletal animation, collision/physics simulation, caves/overhangs, chunk streaming, visual item/spell authoring UI, voice chat, matchmaking, or sophisticated behavior trees. NPC AI is intentionally simple. The server is designed for trusted LAN testing; it does not yet provide TLS, account registration, robust anti-cheat, persistent player accounts, or public-server hardening. The VR client is a separate project and must implement the documented protocol.
 
-This is an early renderer/editor foundation, not a finished realistic game. The terrain is currently a single heightmap; spawned entities are simple placeholder meshes; NPC AI, possession, multiplayer, and custom asset authoring are planned but not implemented. Large-world streaming and production-quality shadows/materials will be added incrementally.
+No Unity, Unreal, Godot, or other game engine is embedded or required.
