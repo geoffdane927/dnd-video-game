@@ -67,6 +67,7 @@ class Session:
         self.clients: dict[WebSocketServerProtocol, dict[str, Any]] = {}
         self.lock = asyncio.Lock()
         self.last_spell: dict[str, float] = {}
+        self.last_attack: dict[str, float] = {}
         self.load()
 
     def load(self) -> None:
@@ -157,7 +158,7 @@ class Session:
             player_name = str(msg.get("name", "Player"))[:32]
             self.clients[ws] = {"id": client_id, "role": role, "name": player_name, "entity_id": None}
             if role == "player":
-                self.world["players"][client_id] = {"id": client_id, "name": player_name, "position": [0.0, 0.0, 0.0], "entity_id": None}
+                self.world["players"][client_id] = {"id": client_id, "name": player_name, "position": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "health": 100, "max_health": 100, "entity_id": None}
             await self.send(ws, {"type": "welcome", "protocol": "dnd-vr/1", "client_id": client_id,
                                  "role": role, "tick_rate": TICK_RATE, "world": self.world})
             await self.emit("player_joined", {"client_id": client_id, "name": player_name, "role": role})
@@ -177,6 +178,14 @@ class Session:
             p["position"] = vec3(msg.get("position"))
             p["rotation"] = vec3(msg.get("rotation", [0, 0, 0]), "rotation")
             await self.broadcast({"type": "event", "event": "player_state", "data": p}, exclude=ws)
+            return
+        if kind == "player_respawn":
+            if role != "player":
+                raise ValueError("Only player clients can respawn themselves")
+            p = self.world["players"][client["id"]]
+            p["health"] = p["max_health"]
+            p["position"] = [0.0, 0.0, 0.0]
+            await self.emit("player_respawned", {"player": p})
             return
         if kind == "chat":
             text = str(msg.get("text", "")).strip()[:1000]
@@ -347,11 +356,25 @@ class Session:
             definition = self.world["definitions"]["creatures"].get(entity["definition_id"], {})
             speed = float(definition.get("speed", 2.0))
             if entity["ai_mode"] == "hostile":
-                players = list(self.world["players"].values())
+                players = [p for p in self.world["players"].values() if p.get("health", 0) > 0]
                 if players:
                     target = min(players, key=lambda p: distance(entity["position"], p["position"]))
-                    if distance(entity["position"], target["position"]) < float(definition.get("aggro", 10)):
-                        self._move_toward(entity, target["position"], speed / TICK_RATE)
+                    target_distance = distance(entity["position"], target["position"])
+                    if target_distance < float(definition.get("aggro", 10)):
+                        if target_distance > 1.6:
+                            self._move_toward(entity, target["position"], speed / TICK_RATE)
+                        else:
+                            attack_key = f"{entity['id']}:{target['id']}"
+                            now = time.monotonic()
+                            if now - self.last_attack.get(attack_key, 0.0) >= 1.25:
+                                damage = max(0.0, float(definition.get("damage", 0)))
+                                target["health"] = max(0, target["health"] - damage)
+                                self.last_attack[attack_key] = now
+                                await self.emit("player_damaged", {
+                                    "client_id": target["id"], "entity_id": entity["id"],
+                                    "amount": damage, "health": target["health"],
+                                    "knocked_out": target["health"] <= 0
+                                })
             elif entity["ai_mode"] == "follow":
                 target = self.world["entities"].get(str(entity.get("ai_target")))
                 if target:
