@@ -788,6 +788,7 @@ class Session:
                                 dz = entity["position"][2] - target["position"][2]
                                 length = max(0.001, math.hypot(dx, dz))
                                 side = -1.0 if entity["id"] % 2 else 1.0
+                                dodge_from = list(entity["position"])
                                 dodge = [entity["position"][0] + (-dz / length) * 2.0 * side,
                                          entity["position"][1],
                                          entity["position"][2] + (dx / length) * 2.0 * side]
@@ -797,8 +798,8 @@ class Session:
                                 self.snap_entity_to_ground(entity)
                                 await self.emit("combat_action", {"actor_id": entity["id"],
                                     "action": "dodge", "weapon_id": weapon_id,
-                                    "target_player_id": target["id"], "from": [dodge[0], dodge[1], dodge[2]],
-                                    "duration": 0.35})
+                                    "target_player_id": target["id"], "from": dodge_from,
+                                    "to": list(entity["position"]), "duration": 0.35})
                             # Wounded melee enemies disengage to recover space; archers flee if rushed.
                             should_retreat = ((health_ratio < 0.28 and not is_bow and target_distance < 6.0)
                                               or (is_bow and target_distance < 4.0))
