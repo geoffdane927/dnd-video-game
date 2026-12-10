@@ -83,13 +83,16 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         }))
         await self.session.handle(self.dm, json.dumps({
             "type": "define_creature", "definition_id": "crystal_drake",
-            "definition": {"name": "Crystal Drake", "max_health": 180, "team": "hostile"}
+            "definition": {"name": "Crystal Drake", "max_health": 180, "team": "hostile",
+                           "visual": {"model_id": "crystal_drake_model", "animation_set": "dragon", "color": "#66ccff", "scale": 1.8}}
         }))
         self.session.save()
         reloaded = server.Session()
         self.assertIn("1", reloaded.world["entities"])
         self.assertEqual(reloaded.world["entities"]["1"]["definition_id"], "wolf")
         self.assertIn("crystal_drake", reloaded.world["definitions"]["creatures"])
+        self.assertEqual(reloaded.world["definitions"]["creatures"]["crystal_drake"]["visual"]["model_id"], "crystal_drake_model")
+        self.assertEqual(reloaded.world["definitions"]["creatures"]["crystal_drake"]["visual"]["scale"], 1.8)
 
     async def test_assigned_player_entity_follows_player_pose(self):
         await self.session.handle(self.dm, json.dumps({
