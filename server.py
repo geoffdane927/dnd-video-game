@@ -532,7 +532,15 @@ class Session:
             player = self.world["players"].get(player_id)
             if not player:
                 raise ValueError("Player not found")
-            player["entity_id"] = int(msg["entity_id"]) if msg.get("entity_id") is not None else None
+            new_entity_id = int(msg["entity_id"]) if msg.get("entity_id") is not None else None
+            if new_entity_id is not None:
+                entity = self.entity(new_entity_id)
+                if not entity.get("alive", True):
+                    raise ValueError("Cannot assign a defeated character")
+                if any(other["id"] != player_id and other.get("entity_id") == new_entity_id
+                       for other in self.world["players"].values()):
+                    raise ValueError("That character is already assigned to another player")
+            player["entity_id"] = new_entity_id
             await self.emit("player_updated", {"player": player})
         else:
             raise ValueError(f"Unknown message type: {kind}")
