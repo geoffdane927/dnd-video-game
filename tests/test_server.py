@@ -60,10 +60,10 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(entity["ai_mode"], "wander")
 
     async def test_player_cannot_issue_dm_command(self):
-        await self.session.handle(self.player, json.dumps({
-            "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
-        }))
-        self.assertEqual(self.player.messages[-1]["code"], "BAD_REQUEST")
+        with self.assertRaisesRegex(ValueError, "requires Dungeon Master permission"):
+            await self.session.handle(self.player, json.dumps({
+                "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
+            }))
         self.assertEqual(len(self.session.world["entities"]), 0)
 
     async def test_terrain_patch_and_snapshot(self):
