@@ -234,7 +234,7 @@ py -m pip install -r requirements-vr.txt
 python vr_client.py --server ws://127.0.0.1:8765 --name "Player 1" --openxr
 ```
 
-OpenXR currently supplies headset pose and left/right grip-pose tracking for room-scale position and heading; the desktop window remains the rendered mirror. This is **not yet full immersive VR**: OpenXR stereo swapchain rendering, headset display output, controller buttons/triggers/thumbsticks, and hand-driven weapon interaction are still unfinished. The client state, transport, and scene replication are separated from tracking so the OpenXR renderer/input layer can grow without changing the server protocol. A working OpenXR runtime is required; installing the Python package alone does not provide a headset runtime.
+OpenXR currently supplies headset pose, left/right grip-pose tracking, and controller inputs for supported profiles. Room-scale head movement and left-thumbstick locomotion move the player; right trigger attacks, left trigger uses a healing item, right-thumbstick click casts Fire Bolt, and left-thumbstick click casts Heal (bindings vary by controller profile). The desktop window remains the rendered mirror. This is **not yet full immersive VR**: OpenXR stereo swapchain rendering and headset display output are still unfinished. The client state, transport, and scene replication are separated from tracking so the OpenXR renderer can be added without changing the server protocol. A working OpenXR runtime is required; installing the Python package alone does not provide a headset runtime.
 
 ## Current limitations — read before treating it as a finished game
 
