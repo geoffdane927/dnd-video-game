@@ -904,10 +904,53 @@ class Session:
             elif entity["ai_mode"] == "friendly":
                 players = [p for p in self.world["players"].values() if p.get("health", 0) > 0]
                 if players:
-                    target = min(players, key=lambda p: distance(entity["position"], p["position"]))
-                    target_distance = distance(entity["position"], target["position"])
-                    if 3.0 < target_distance < 18.0:
-                        self._move_toward(entity, target["position"], speed / TICK_RATE)
+                    protected_player = min(players, key=lambda p: distance(entity["position"], p["position"]))
+                    # Companions prioritize threats close to the party, not distant enemies.
+                    threats = [enemy for enemy in self.world["entities"].values()
+                               if enemy.get("alive", True) and enemy.get("team") == "hostile"
+                               and distance(enemy["position"], protected_player["position"]) <= 10.0]
+                    if threats:
+                        target = min(threats, key=lambda enemy: distance(
+                            enemy["position"], protected_player["position"]))
+                        target_distance = distance(entity["position"], target["position"])
+                        weapon = self._equipped_weapon(entity)
+                        if weapon:
+                            weapon_id, weapon_def = weapon
+                            reach = max(0.5, float(weapon_def.get("range", 2.0)))
+                            is_bow = weapon_def.get("weapon_class") == "bow"
+                        else:
+                            weapon_id, weapon_def = None, {"damage": definition.get("damage", 0),
+                                                          "range": 1.6, "cooldown": 1.25}
+                            reach, is_bow = 1.6, False
+                        if target_distance > reach * (0.75 if is_bow else 0.85):
+                            self._move_toward(entity, target["position"], speed / TICK_RATE)
+                        elif target_distance <= reach:
+                            attack_key = f"friendly:{entity['id']}:{target['id']}:{weapon_id or 'unarmed'}"
+                            cooldown = max(0.2, min(30.0, float(weapon_def.get("cooldown", 1.25))))
+                            if now - self.last_attack.get(attack_key, 0.0) >= cooldown:
+                                self.last_attack[attack_key] = now
+                                damage = max(0.0, min(10000.0, float(weapon_def.get("damage", 0))))
+                                action = "bow_release" if is_bow else "slash"
+                                if is_bow:
+                                    await self.emit("combat_action", {"actor_id": entity["id"],
+                                        "action": "bow_draw", "weapon_id": weapon_id,
+                                        "target_id": target["id"], "duration": 0.45})
+                                await self.emit("combat_action", {"actor_id": entity["id"],
+                                    "action": action, "weapon_id": weapon_id,
+                                    "target_id": target["id"], "origin": list(entity["position"]),
+                                    "target_position": list(target["position"]), "duration": 0.55})
+                                target["health"] = max(0.0, target["health"] - damage)
+                                target["alive"] = target["health"] > 0
+                                target["last_hit_time"] = now
+                                await self.emit("entity_damaged", {"entity_id": target["id"],
+                                    "amount": damage, "health": target["health"], "alive": target["alive"]})
+                                await self.emit("npc_attack", {"attacker_id": entity["id"],
+                                    "target_id": target["id"], "item_id": weapon_id,
+                                    "damage": damage, "attack_type": "companion"})
+                    else:
+                        follow_distance = distance(entity["position"], protected_player["position"])
+                        if 3.0 < follow_distance < 18.0:
+                            self._move_toward(entity, protected_player["position"], speed / TICK_RATE)
             elif entity["ai_mode"] == "wander":
                 target = entity.get("wander_target")
                 if not target or distance(entity["position"], target) < 0.8:
