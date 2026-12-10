@@ -41,7 +41,7 @@ Every message is a JSON object with a required string \`type\`. Server events us
 | \`ping\` | \`time\` | Liveness/latency probe |
 | \`request_snapshot\` | none | Request complete authoritative state |
 
-When the DM assigns a character entity to a player using `set_player_entity`, that player’s `player_state` transform also updates the assigned entity and broadcasts its `entity_state`. Players can only move their assigned entity. Player records include server-owned `health` and `max_health`. Hostile NPCs can attack nearby players; the server broadcasts `player_damaged` with remaining health and a `knocked_out` flag. A knocked-out player may send `player_respawn` to restore health at the default spawn point. Player pose is currently a replicated transform only. The VR client should keep headset/controller tracking local and send the avatar root transform plus any future skeletal pose extension separately. Do not send raw camera images or high-rate tracking data through this gameplay channel.
+When the DM assigns a character entity to a player using `set_player_entity`, that player’s `player_state` transform also updates the assigned entity and broadcasts its `entity_state`. Players can only move their assigned entity. They can send `player_attack` with a target and owned weapon ID, `use_item` for a healing consumable, or `cast_spell` using their assigned entity as caster. The server checks inventory ownership, range, cooldowns, and damage/healing; area spells affect entities within their configured radius. Player records include server-owned `health` and `max_health`. Hostile NPCs can attack nearby players; the server broadcasts `player_damaged` with remaining health and a `knocked_out` flag. A knocked-out player may send `player_respawn` to restore health at the default spawn point. Player pose is currently a replicated transform only. The VR client should keep headset/controller tracking local and send the avatar root transform plus any future skeletal pose extension separately. Do not send raw camera images or high-rate tracking data through this gameplay channel.
 
 ## Dungeon Master commands
 
@@ -130,6 +130,6 @@ World coordinates use metres as a convention. +Y is up; +X and +Z are horizontal
 
 - This first protocol release is suitable for a LAN prototype, not a public internet launch.
 - Use \`wss://\` with TLS, proper per-user authentication, rate limits, input validation, and server hosting/firewall configuration before internet exposure.
-- The current server implements simple server-side wander/hostile/follow movement at 10 Hz. It is intentionally not a sophisticated behavior-tree AI.
+- The current server implements server-side wander, friendly companion, hostile pursuit/melee, and follow movement at 10 Hz. It is intentionally not a sophisticated behavior-tree AI.
 - Current terrain replication is a heightmap patch. A future chunk protocol can add chunk IDs, LODs, material layers, and compressed binary payloads without changing the basic authoritative-server model.
 - Skeletal animation, physics replication, collision queries, hit validation, voice chat, matchmaking, and account persistence are extension points, not implemented features in this initial network milestone.
