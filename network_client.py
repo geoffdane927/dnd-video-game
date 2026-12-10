@@ -21,7 +21,8 @@ class NetworkClient:
         self.incoming: queue.Queue[dict[str, Any]] = queue.Queue()
         self._thread = threading.Thread(target=self._thread_main, daemon=True)
         self._loop: asyncio.AbstractEventLoop | None = None
-        self._outgoing: asyncio.Queue[dict[str, Any]] | None = None
+        self._outgoing: asyncio.Queue[dict[str, Any] | None] | None = None
+        self._ws = None
         self._stop = threading.Event()
         self.connected = threading.Event()
         self.started = False
@@ -54,8 +55,8 @@ class NetworkClient:
 
     def close(self):
         self._stop.set()
-        if self._loop:
-            self._loop.call_soon_threadsafe(lambda: None)
+        if self._loop and self._ws:
+            asyncio.run_coroutine_threadsafe(self._ws.close(), self._loop)
         if self.started:
             self._thread.join(timeout=2.0)
 
@@ -72,6 +73,7 @@ class NetworkClient:
                     self.url, open_timeout=8, close_timeout=2,
                     ping_interval=20, ping_timeout=20, max_size=8 * 1024 * 1024
                 ) as ws:
+                    self._ws = ws
                     await ws.send(json.dumps({
                         "type": "hello", "role": "dm",
                         "name": self.name, "token": self.token
@@ -94,7 +96,9 @@ class NetworkClient:
                     async def writer():
                         while not self._stop.is_set():
                             message = await self._outgoing.get()
-                            await ws.send(json.dumps(message, separators=(",", ":")))
+                            if message is None:
+                                return
+                            await ws.send(json.dumps(message, separators=(",", ":"))
 
                     read_task = asyncio.create_task(reader())
                     write_task = asyncio.create_task(writer())
@@ -108,6 +112,9 @@ class NetworkClient:
                         error = task.exception()
                         if error:
                             raise error
+                    if not self._stop.is_set():
+                        await asyncio.sleep(delay)
+                        delay = min(delay * 2.0, 15.0)
             except Exception as exc:
                 self.connected.clear()
                 self.incoming.put({"type": "connection_status", "connected": False, "message": str(exc)})
@@ -116,4 +123,5 @@ class NetworkClient:
                 delay = min(delay * 2.0, 15.0)
             finally:
                 self.connected.clear()
+                self._ws = None
         self.incoming.put({"type": "connection_status", "connected": False, "message": "Disconnected"})
