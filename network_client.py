@@ -98,7 +98,7 @@ class NetworkClient:
                             message = await self._outgoing.get()
                             if message is None:
                                 return
-                            await ws.send(json.dumps(message, separators=(",", ":"))
+                            await ws.send(json.dumps(message, separators=(",", ":")))
 
                     read_task = asyncio.create_task(reader())
                     write_task = asyncio.create_task(writer())
