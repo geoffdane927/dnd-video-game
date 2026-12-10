@@ -67,9 +67,11 @@ class WorldState:
     def apply_event(self, event: str, data: dict[str, Any], revision: int | None = None) -> bool:
         """Apply an ordered server event; return False when a snapshot is required."""
         if revision is not None:
+            if revision <= self.revision:
+                return True  # Ignore duplicate or stale authoritative events.
             if revision > self.revision + 1:
                 return False
-            self.revision = max(self.revision, revision)
+            self.revision = revision
         if event == "entity_spawned":
             entity = data.get("entity", {})
             if "id" in entity:
