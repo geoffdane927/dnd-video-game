@@ -392,6 +392,16 @@ class VRPreview:
             glEnd()
             glEndList()
 
+    def _sync_root_from_server(self, position: list[float], recenter_tracking: bool = False):
+        previous = list(self.position)
+        self.position = list(position)
+        if recenter_tracking:
+            self.xr_origin = None
+            self.xr_base_position = None
+        elif self.openxr and self.xr_base_position is not None:
+            self.xr_base_position[0] += self.position[0] - previous[0]
+            self.xr_base_position[2] += self.position[2] - previous[2]
+
     def _handle_network(self):
         for message in self.connection.poll():
             kind = message.get("type")
@@ -404,7 +414,7 @@ class VRPreview:
                 self.requested_chunks.clear()
                 self.world.load_snapshot(message.get("world", {}), self.world.client_id)
                 self.motion.clear()
-                self.position = list(self.world.player.get("position", [0, 0, 0]))
+                self._sync_root_from_server(list(self.world.player.get("position", [0, 0, 0])), recenter_tracking=True)
                 self.yaw = float(self.world.player.get("rotation", [0, 0, 0])[1])
                 self.world.connected = True
                 self.status = "Connected"
@@ -412,7 +422,7 @@ class VRPreview:
                 self._rebuild_terrain()
             elif kind == "snapshot":
                 self.world.load_snapshot(message.get("world", {}), self.world.client_id)
-                self.position = list(self.world.player.get("position", self.position))
+                self._sync_root_from_server(list(self.world.player.get("position", self.position)), recenter_tracking=True)
                 self._rebuild_terrain()
             elif kind == "event":
                 event = message.get("event", "")
@@ -446,7 +456,10 @@ class VRPreview:
                     data = message.get("data", {})
                     self.connection.send({"type": "request_chunks", "chunks": [[data.get("chunk_x", 0), data.get("chunk_z", 0)]]})
                 if event in ("player_state_corrected", "player_respawned"):
-                    self.position = list(self.world.player.get("position", self.position))
+                    self._sync_root_from_server(
+                        list(self.world.player.get("position", self.position)),
+                        recenter_tracking=(event == "player_respawned"),
+                    )
             elif kind == "terrain_chunks":
                 received = message.get("chunks", {})
                 self.world.chunks.update(received)
