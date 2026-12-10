@@ -396,7 +396,7 @@ class Session:
                     affected["alive"] = affected["health"] > 0
                     await self.emit("entity_damaged", {"entity_id": affected["id"], "amount": spell["damage"],
                                                        "health": affected["health"], "alive": affected["alive"]})
-                if spell["heal"]:
+                if spell.get("heal", 0):
                     affected["health"] = min(affected["max_health"], affected["health"] + spell["heal"])
                     await self.emit("entity_healed", {"entity_id": affected["id"], "amount": spell["heal"],
                                                       "health": affected["health"]})
