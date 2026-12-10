@@ -177,6 +177,14 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         player_id = self.session.clients[self.player]["id"]
         self.assertLess(self.session.world["players"][player_id]["health"], 100)
 
+    async def test_new_chunk_inherits_neighbor_edge_height(self):
+        self.session.world["terrain"]["heights"][32][64] = 2.75
+        await self.session.handle(self.dm, json.dumps({
+            "type": "terrain_chunk_create", "chunk_x": 1, "chunk_z": 0
+        }))
+        edge = self.session.world["terrain"]["chunks"]["1,0"]["heights"][32][0]
+        self.assertEqual(edge, 2.75)
+
     async def test_chunked_terrain_create_patch_and_stream_request(self):
         await self.session.handle(self.dm, json.dumps({
             "type": "terrain_chunk_create", "chunk_x": 1, "chunk_z": -1
