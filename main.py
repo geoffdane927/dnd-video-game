@@ -49,42 +49,84 @@ class World:
         return entity
 
     def save(self, path: Path):
+        heights = np.asarray(self.heights, dtype=np.float32)
+        if heights.shape != (GRID_SIZE, GRID_SIZE) or not np.isfinite(heights).all():
+            raise ValueError("Cannot save invalid terrain data")
         path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "format_version": 1,
             "terrain": {
                 "size": GRID_SIZE,
                 "spacing": GRID_SPACING,
-                "heights": self.heights.tolist(),
+                "heights": heights.tolist(),
             },
             "entities": [
                 {
                     "id": e.id, "kind": e.kind, "position": e.position,
                     "health": e.health, "ai": e.ai,
-                    "direct_control": e.direct_control,
+                    "direct_control": e.direct_control, "visual": e.visual,
                 }
                 for e in self.entities
             ],
             "next_entity_id": self.next_id,
         }
-        path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        temporary_path = path.with_name(path.name + ".tmp")
+        temporary_path.write_text(json.dumps(payload, indent=2, allow_nan=False), encoding="utf-8")
+        temporary_path.replace(path)
 
     def load(self, path: Path):
         payload = json.loads(path.read_text(encoding="utf-8"))
-        if payload.get("format_version") != 1:
-            raise ValueError("Unsupported world file version")
-        heights = np.asarray(payload["terrain"]["heights"], dtype=np.float32)
-        if heights.shape != (GRID_SIZE, GRID_SIZE):
-            raise ValueError("World terrain dimensions do not match this editor version")
-        self.heights = heights
-        self.entities.clear()
-        for item in payload.get("entities", []):
-            e = Entity(int(item["id"]), str(item["kind"]), tuple(item["position"]))
-            e.health = int(item.get("health", 100))
-            e.ai = str(item.get("ai", "defensive"))
+        if not isinstance(payload, dict) or payload.get("format_version") != 1:
+            raise ValueError("Unsupported or invalid world file")
+        terrain = payload.get("terrain")
+        if not isinstance(terrain, dict):
+            raise ValueError("World file is missing terrain data")
+        try:
+            heights = np.asarray(terrain["heights"], dtype=np.float32)
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("World terrain data is invalid") from exc
+        if (heights.shape != (GRID_SIZE, GRID_SIZE) or not np.isfinite(heights).all()
+                or np.max(np.abs(heights)) > 100_000):
+            raise ValueError("World terrain dimensions or values are invalid")
+
+        loaded_entities = []
+        raw_entities = payload.get("entities", [])
+        if not isinstance(raw_entities, list):
+            raise ValueError("World entities must be an array")
+        seen_ids = set()
+        for item in raw_entities:
+            if not isinstance(item, dict):
+                raise ValueError("World contains an invalid entity")
+            try:
+                entity_id = int(item["id"])
+                position = np.asarray(item["position"], dtype=np.float64)
+                health = int(item.get("health", 100))
+            except (KeyError, TypeError, ValueError, OverflowError) as exc:
+                raise ValueError("World contains an invalid entity") from exc
+            if (entity_id <= 0 or entity_id in seen_ids or position.shape != (3,)
+                    or not np.isfinite(position).all() or np.max(np.abs(position)) > 1_000_000
+                    or health < 0):
+                raise ValueError("World contains an invalid entity")
+            seen_ids.add(entity_id)
+            e = Entity(entity_id, str(item.get("kind", "entity"))[:64],
+                       tuple(float(value) for value in position))
+            e.health = health
+            e.ai = str(item.get("ai", "defensive"))[:32]
             e.direct_control = bool(item.get("direct_control", False))
-            self.entities.append(e)
-        self.next_id = int(payload.get("next_entity_id", max([e.id for e in self.entities], default=0) + 1))
+            visual = item.get("visual", {})
+            e.visual = dict(visual) if isinstance(visual, dict) else {}
+            loaded_entities.append(e)
+        try:
+            next_id = int(payload.get("next_entity_id", max(seen_ids, default=0) + 1))
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("World next entity ID is invalid") from exc
+        if next_id <= 0:
+            raise ValueError("World next entity ID is invalid")
+
+        # Commit only after the entire file has passed validation.
+        self.heights = heights
+        self.entities = loaded_entities
+        self.next_id = max(next_id, max(seen_ids, default=0) + 1)
 
 
 class Camera:
