@@ -309,9 +309,19 @@ class Session:
             await self.emit("entity_spawned", {"entity": entity})
         elif kind == "despawn":
             eid = str(msg.get("entity_id"))
-            self.entity(eid)
+            entity = self.entity(eid)
+            entity_id = entity["id"]
+            # Clear every control/assignment reference before removing the entity.
+            for player in self.world["players"].values():
+                if player.get("entity_id") == entity_id:
+                    player["entity_id"] = None
+                    await self.emit("player_updated", {"player": player})
+            for connected in self.clients.values():
+                if connected.get("entity_id") == entity_id:
+                    connected["entity_id"] = None
+            entity["possessed_by"] = None
             del self.world["entities"][eid]
-            await self.emit("entity_despawned", {"entity_id": int(eid)})
+            await self.emit("entity_despawned", {"entity_id": entity_id})
         elif kind == "possess":
             entity = self.entity(msg.get("entity_id"))
             if not entity.get("alive", True):
