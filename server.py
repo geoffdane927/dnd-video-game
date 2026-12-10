@@ -488,11 +488,17 @@ class Session:
             definition = msg.get("definition")
             if not definition_id or not isinstance(definition, dict):
                 raise ValueError("definition_id and definition object required")
+            item_type = str(definition.get("type", "misc"))[:24]
+            weapon_class = str(definition.get("weapon_class", "melee"))
+            if item_type == "weapon" and weapon_class not in ("melee", "bow"):
+                raise ValueError("weapon_class must be melee or bow")
             clean = {"name": str(definition.get("name", definition_id))[:64],
-                     "type": str(definition.get("type", "misc"))[:24],
+                     "type": item_type, "weapon_class": weapon_class,
                      "damage": max(0, min(10000, float(definition.get("damage", 0)))),
                      "heal": max(0, min(10000, float(definition.get("heal", 0)))),
                      "range": max(0, min(1000, float(definition.get("range", 0)))),
+                     "cooldown": max(0.1, min(30.0, float(definition.get("cooldown", 0.55)))),
+                     "projectile_speed": max(1.0, min(200.0, float(definition.get("projectile_speed", 22.0)))),
                      "visual": clean_visual(definition, ("model_id", "icon_id", "color", "scale"))}
             self.world["definitions"]["items"][definition_id] = clean
             await self.emit("definition_updated", {"category": "item", "id": definition_id, "definition": clean})
