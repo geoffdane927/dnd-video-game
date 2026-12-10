@@ -83,7 +83,7 @@ $env:DND_DM_TOKEN = "the-same-secret-used-by-server"
 python content_editor.py
 ```
 
-The Tkinter workshop lets the DM create and publish creature, item/weapon, and spell definitions. Definitions are saved with the server campaign and become available to the VR client through the next world snapshot or `definition_updated` event. The VR client still supplies the actual 3D models, animations, sounds, and visual spell effects by mapping each definition ID to local assets.
+The Tkinter workshop lets the DM create and publish creature, item/weapon, and spell definitions, including local model/effect asset IDs, animation set, color, and scale hints. Definitions are saved with the server campaign and become available to the VR client through the next world snapshot or `definition_updated` event. The VR client still supplies the actual 3D models, animations, sounds, and visual spell effects by mapping those IDs to local assets.
 
 ## Run the multiplayer server
 
