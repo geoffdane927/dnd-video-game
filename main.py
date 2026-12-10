@@ -415,17 +415,29 @@ class Studio:
         direction /= max(float(np.linalg.norm(direction)), 1e-8)
         half = (GRID_SIZE - 1) * GRID_SPACING * 0.5
 
+        chunk_width = (GRID_SIZE - 1) * GRID_SPACING
+        chunk_arrays = {"0,0": self.world.heights}
+        for key, chunk in self.terrain_chunks.items():
+            candidate = np.asarray(chunk.get("heights", []), dtype=np.float32)
+            if candidate.shape == (GRID_SIZE, GRID_SIZE):
+                chunk_arrays[key] = candidate
+
         def terrain_height(wx: float, wz: float):
-            gx = (wx + half) / GRID_SPACING
-            gz = (wz + half) / GRID_SPACING
+            chunk_x = math.floor((wx + half) / chunk_width)
+            chunk_z = math.floor((wz + half) / chunk_width)
+            heights = chunk_arrays.get(f"{chunk_x},{chunk_z}")
+            if heights is None:
+                return None
+            origin_x = -half + chunk_x * chunk_width
+            origin_z = -half + chunk_z * chunk_width
+            gx = (wx - origin_x) / GRID_SPACING
+            gz = (wz - origin_z) / GRID_SPACING
             if gx < 0 or gz < 0 or gx > GRID_SIZE - 1 or gz > GRID_SIZE - 1:
                 return None
             x0, z0 = min(int(gx), GRID_SIZE - 2), min(int(gz), GRID_SIZE - 2)
             tx, tz = gx - x0, gz - z0
-            h00 = float(self.world.heights[z0, x0])
-            h10 = float(self.world.heights[z0, x0 + 1])
-            h01 = float(self.world.heights[z0 + 1, x0])
-            h11 = float(self.world.heights[z0 + 1, x0 + 1])
+            h00, h10 = float(heights[z0, x0]), float(heights[z0, x0 + 1])
+            h01, h11 = float(heights[z0 + 1, x0]), float(heights[z0 + 1, x0 + 1])
             return ((1 - tx) * (1 - tz) * h00 + tx * (1 - tz) * h10
                     + (1 - tx) * tz * h01 + tx * tz * h11)
 
