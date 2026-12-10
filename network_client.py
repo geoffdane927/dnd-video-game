@@ -1,0 +1,119 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import queue
+import threading
+import time
+from typing import Any
+
+import websockets
+
+
+class NetworkClient:
+    """Small thread-safe bridge between the Pygame UI thread and asyncio WebSockets."""
+
+    def __init__(self, url: str, token: str, name: str = "Dungeon Master"):
+        self.url = url
+        self.token = token
+        self.name = name
+        self.incoming: queue.Queue[dict[str, Any]] = queue.Queue()
+        self._thread = threading.Thread(target=self._thread_main, daemon=True)
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._outgoing: asyncio.Queue[dict[str, Any]] | None = None
+        self._stop = threading.Event()
+        self.connected = threading.Event()
+        self.started = False
+
+    @classmethod
+    def from_environment(cls):
+        url = os.getenv("DND_SERVER_URL", "").strip()
+        token = os.getenv("DND_DM_TOKEN", "").strip()
+        if not url or not token:
+            return None
+        return cls(url, token)
+
+    def start(self):
+        if not self.started:
+            self.started = True
+            self._thread.start()
+
+    def send(self, message: dict[str, Any]):
+        if self._loop and self._outgoing and self.connected.is_set():
+            self._loop.call_soon_threadsafe(self._outgoing.put_nowait, message)
+
+    def poll(self, limit: int = 200) -> list[dict[str, Any]]:
+        messages = []
+        for _ in range(limit):
+            try:
+                messages.append(self.incoming.get_nowait())
+            except queue.Empty:
+                break
+        return messages
+
+    def close(self):
+        self._stop.set()
+        if self._loop:
+            self._loop.call_soon_threadsafe(lambda: None)
+        if self.started:
+            self._thread.join(timeout=2.0)
+
+    def _thread_main(self):
+        asyncio.run(self._run())
+
+    async def _run(self):
+        self._loop = asyncio.get_running_loop()
+        self._outgoing = asyncio.Queue()
+        delay = 1.0
+        while not self._stop.is_set():
+            try:
+                async with websockets.connect(
+                    self.url, open_timeout=8, close_timeout=2,
+                    ping_interval=20, ping_timeout=20, max_size=8 * 1024 * 1024
+                ) as ws:
+                    await ws.send(json.dumps({
+                        "type": "hello", "role": "dm",
+                        "name": self.name, "token": self.token
+                    }))
+                    raw = await asyncio.wait_for(ws.recv(), timeout=10)
+                    welcome = json.loads(raw)
+                    self.incoming.put(welcome)
+                    if welcome.get("type") != "welcome":
+                        raise RuntimeError(welcome.get("message", "DM authentication failed"))
+                    self.connected.set()
+                    delay = 1.0
+
+                    async def reader():
+                        async for raw_message in ws:
+                            try:
+                                self.incoming.put(json.loads(raw_message))
+                            except json.JSONDecodeError:
+                                self.incoming.put({"type": "error", "message": "Server sent invalid JSON"})
+
+                    async def writer():
+                        while not self._stop.is_set():
+                            message = await self._outgoing.get()
+                            await ws.send(json.dumps(message, separators=(",", ":")))
+
+                    read_task = asyncio.create_task(reader())
+                    write_task = asyncio.create_task(writer())
+                    done, pending = await asyncio.wait(
+                        (read_task, write_task), return_when=asyncio.FIRST_COMPLETED
+                    )
+                    for task in pending:
+                        task.cancel()
+                    await asyncio.gather(*pending, return_exceptions=True)
+                    for task in done:
+                        error = task.exception()
+                        if error:
+                            raise error
+            except Exception as exc:
+                self.connected.clear()
+                self.incoming.put({"type": "connection_status", "connected": False, "message": str(exc)})
+                if self._stop.wait(delay):
+                    break
+                delay = min(delay * 2.0, 15.0)
+            finally:
+                self.connected.clear()
+        self.incoming.put({"type": "connection_status", "connected": False, "message": "Disconnected"})
