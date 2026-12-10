@@ -187,6 +187,7 @@ class Session:
                     entity_id = int(raw_entity.get("id"))
                     position = vec3(raw_entity.get("position"))
                     rotation = rotation3(raw_entity.get("rotation", [0, 0, 0]))
+                    home_position = vec3(raw_entity.get("home_position", position), "home_position")
                     health = float(raw_entity.get("health", 0))
                     max_health = float(raw_entity.get("max_health", health))
                 except (TypeError, ValueError, OverflowError):
@@ -203,7 +204,7 @@ class Session:
                     "ai_mode": str(raw_entity.get("ai_mode", "idle")),
                     "team": str(raw_entity.get("team", "neutral")),
                     "name": str(raw_entity.get("name", raw_entity.get("definition_id", "Entity"))),
-                    "home_position": vec3(raw_entity.get("home_position", position), "home_position"),
+                    "home_position": home_position,
                 })
                 entity.setdefault("possessed_by", None)
                 clean_entities[str(entity_id)] = entity
