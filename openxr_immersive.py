@@ -30,6 +30,7 @@ class OpenXRImmersiveClient:
         self.buttons: dict[str, bool] = {}
         self.hand_poses = [None, None]
         self.terrain_vertices = np.empty((0, 6), dtype=np.float32)
+        self.terrain_dirty = True
         self.entity_vertices = np.empty((0, 6), dtype=np.float32)
         self.program = 0
         self.vao = 0
@@ -141,6 +142,7 @@ class OpenXRImmersiveClient:
                     for point in (p00, p01, p10, p10, p01, p11):
                         vertices.append((point[0], point[1], -point[2], *color))
         self.terrain_vertices = np.asarray(vertices, dtype=np.float32).reshape((-1, 6))
+        self.terrain_dirty = True
 
     @staticmethod
     def _append_box(output, center, size, color, yaw=0.0):
@@ -248,24 +250,32 @@ void main() { out_color = vec4(color, 1.0); }
         self.terrain_vbo = GL.glGenBuffers(1)
         self.entity_vbo = GL.glGenBuffers(1)
         GL.glBindVertexArray(self.vao)
-        for buffer in (self.terrain_vbo, self.entity_vbo):
-            GL.glBindBuffer(GL.GL_ARRAY_BUFFER, buffer)
-            GL.glEnableVertexAttribArray(0)
-            GL.glEnableVertexAttribArray(1)
-            GL.glVertexAttribPointer(0, 3, GL.GL_FLOAT, False, 24, ctypes.c_void_p(0))
-            GL.glVertexAttribPointer(1, 3, GL.GL_FLOAT, False, 24, ctypes.c_void_p(12))
+        GL.glEnableVertexAttribArray(0)
+        GL.glEnableVertexAttribArray(1)
         GL.glBindVertexArray(0)
 
-    def _draw_buffer(self, GL, buffer, vertices, usage):
+    @staticmethod
+    def _upload_buffer(GL, buffer, vertices, usage):
+        GL.glBindBuffer(GL.GL_ARRAY_BUFFER, buffer)
+        if len(vertices):
+            GL.glBufferData(GL.GL_ARRAY_BUFFER, vertices.nbytes, vertices, usage)
+        else:
+            GL.glBufferData(GL.GL_ARRAY_BUFFER, 0, None, usage)
+
+    def _draw_buffer(self, GL, buffer, vertices):
         if len(vertices) == 0:
             return
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, buffer)
-        GL.glBufferData(GL.GL_ARRAY_BUFFER, vertices.nbytes, vertices, usage)
+        GL.glVertexAttribPointer(0, 3, GL.GL_FLOAT, False, 24, ctypes.c_void_p(0))
+        GL.glVertexAttribPointer(1, 3, GL.GL_FLOAT, False, 24, ctypes.c_void_p(12))
         GL.glDrawArrays(GL.GL_TRIANGLES, 0, len(vertices))
 
     def _render_view(self, view, xr):
         from OpenGL import GL
         from xr.utils import GraphicsAPI, Matrix4x4f
+        if self.head_origin is None:
+            self.head_origin = [float(view.pose.position.x), float(view.pose.position.y), float(view.pose.position.z)]
+            self.base_position = list(self.position)
         GL.glClearColor(0.38, 0.58, 0.78, 1.0)
         GL.glClear(GL.GL_COLOR_BUFFER_BIT | GL.GL_DEPTH_BUFFER_BIT)
         GL.glEnable(GL.GL_DEPTH_TEST)
@@ -287,8 +297,8 @@ void main() { out_color = vec4(color, 1.0); }
         view_matrix = Matrix4x4f.invert_rigid_body(camera_transform)
         mvp = projection @ view_matrix
         GL.glUniformMatrix4fv(self.mvp_location, 1, False, mvp.as_numpy())
-        self._draw_buffer(GL, self.terrain_vbo, self.terrain_vertices, GL.GL_STATIC_DRAW)
-        self._draw_buffer(GL, self.entity_vbo, self.entity_vertices, GL.GL_DYNAMIC_DRAW)
+        self._draw_buffer(GL, self.terrain_vbo, self.terrain_vertices)
+        self._draw_buffer(GL, self.entity_vbo, self.entity_vertices)
         GL.glBindVertexArray(0)
         GL.glUseProgram(0)
 
@@ -569,6 +579,12 @@ void main() { out_color = vec4(color, 1.0); }
                     self._update_root(head, movement, dt)
                     self._handle_buttons(buttons)
                     self._rebuild_entities()
+                    GL.glBindVertexArray(self.vao)
+                    if self.terrain_dirty:
+                        self._upload_buffer(GL, self.terrain_vbo, self.terrain_vertices, GL.GL_STATIC_DRAW)
+                        self.terrain_dirty = False
+                    self._upload_buffer(GL, self.entity_vbo, self.entity_vertices, GL.GL_DYNAMIC_DRAW)
+                    GL.glBindVertexArray(0)
                     for view in context.view_loop(frame_state):
                         self._render_view(view, xr)
         finally:
