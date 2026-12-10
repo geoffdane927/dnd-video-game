@@ -45,6 +45,42 @@ class WorldStateTests(unittest.TestCase):
         self.assertAlmostEqual(yaw, -math.pi / 2.0)
         self.assertAlmostEqual(pitch, 0.0)
 
+    def test_server_correction_keeps_openxr_room_origin_aligned(self):
+        preview = VRPreview.__new__(VRPreview)
+        preview.position = [1.0, 0.0, 1.0]
+        preview.openxr = object()
+        preview.xr_base_position = [1.0, 0.0, 1.0]
+        preview.xr_origin = [0.0, 1.6, 0.0]
+        preview._sync_root_from_server([2.0, 0.0, 3.0])
+        self.assertEqual(preview.xr_base_position, [2.0, 0.0, 3.0])
+        preview._sync_root_from_server([0.0, 0.0, 0.0], recenter_tracking=True)
+        self.assertIsNone(preview.xr_origin)
+        self.assertIsNone(preview.xr_base_position)
+
+    def test_openxr_buttons_dispatch_only_on_press_edges(self):
+        class FakeTracking:
+            def __init__(self):
+                self.buttons = {"attack": True, "use_item": False,
+                                "fire_spell": False, "heal_spell": False}
+            def latest(self):
+                return {"buttons": self.buttons}
+
+        preview = VRPreview.__new__(VRPreview)
+        preview.openxr = FakeTracking()
+        preview.xr_button_state = {}
+        calls = []
+        preview._attack = lambda: calls.append("attack")
+        preview._use_potion = lambda: calls.append("use_item")
+        preview._cast_spell = lambda spell: calls.append(spell)
+        preview._handle_openxr_buttons()
+        preview._handle_openxr_buttons()
+        self.assertEqual(calls, ["attack"])
+        preview.openxr.buttons["attack"] = False
+        preview._handle_openxr_buttons()
+        preview.openxr.buttons["attack"] = True
+        preview._handle_openxr_buttons()
+        self.assertEqual(calls, ["attack", "attack"])
+
     def test_player_reconnect_discards_queued_commands_from_old_session(self):
         connection = PlayerConnection("ws://127.0.0.1:8765", "Test Player")
         connection.outgoing = asyncio.Queue()
