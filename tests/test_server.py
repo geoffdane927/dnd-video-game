@@ -1,0 +1,92 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import server
+
+
+class FakeSocket:
+    def __init__(self):
+        self.messages = []
+        self.closed = False
+
+    async def send(self, payload):
+        self.messages.append(json.loads(payload))
+
+    async def close(self, **kwargs):
+        self.closed = True
+
+
+class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.world_path = Path(self.tempdir.name) / "world.json"
+        self.path_patch = patch.object(server, "WORLD_PATH", self.world_path)
+        self.path_patch.start()
+        self.session = server.Session()
+        self.dm = FakeSocket()
+        self.player = FakeSocket()
+        await self.session.handle(self.dm, json.dumps({
+            "type": "hello", "role": "dm", "name": "Test DM", "token": server.DM_TOKEN
+        }))
+        await self.session.handle(self.player, json.dumps({
+            "type": "hello", "role": "player", "name": "Test Player"
+        }))
+
+    async def asyncTearDown(self):
+        self.path_patch.stop()
+        self.tempdir.cleanup()
+
+    async def test_hello_assigns_roles_and_snapshot(self):
+        welcome = self.player.messages[0]
+        self.assertEqual(welcome["type"], "welcome")
+        self.assertEqual(welcome["protocol"], "dnd-vr/1")
+        self.assertEqual(welcome["role"], "player")
+        self.assertIn("terrain", welcome["world"])
+
+    async def test_spawn_and_ai_mode(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "goblin", "position": [1, 0, 2]
+        }))
+        entity = self.session.world["entities"]["1"]
+        self.assertEqual(entity["definition_id"], "goblin")
+        await self.session.handle(self.dm, json.dumps({
+            "type": "set_ai", "entity_id": 1, "mode": "wander"
+        }))
+        self.assertEqual(entity["ai_mode"], "wander")
+
+    async def test_player_cannot_issue_dm_command(self):
+        await self.session.handle(self.player, json.dumps({
+            "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
+        }))
+        self.assertEqual(self.player.messages[-1]["code"], "BAD_REQUEST")
+        self.assertEqual(len(self.session.world["entities"]), 0)
+
+    async def test_terrain_patch_and_snapshot(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "terrain_patch", "x": 2, "z": 3, "heights": [[1.5, 2.5], [3.5, 4.5]]
+        }))
+        heights = self.session.world["terrain"]["heights"]
+        self.assertEqual(heights[3][2:4], [1.5, 2.5])
+        self.assertEqual(heights[4][2:4], [3.5, 4.5])
+
+    async def test_save_and_reload(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "wolf", "position": [4, 0, 5]
+        }))
+        self.session.save()
+        reloaded = server.Session()
+        self.assertIn("1", reloaded.world["entities"])
+        self.assertEqual(reloaded.world["entities"]["1"]["definition_id"], "wolf")
+
+    async def test_invalid_vector_is_rejected(self):
+        with self.assertRaises(ValueError):
+            server.vec3([0, float("nan"), 0])
+
+
+if __name__ == "__main__":
+    unittest.main()
