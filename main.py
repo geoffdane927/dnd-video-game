@@ -33,6 +33,7 @@ class Entity:
         self.health = 100
         self.ai = "defensive"
         self.direct_control = False
+        self.visual = {}
 
 
 class World:
@@ -259,6 +260,9 @@ class Studio:
         for entity in self.world.entities:
             glPushMatrix()
             glTranslatef(*entity.position)
+            visual = getattr(entity, "visual", {})
+            scale = max(0.05, min(20.0, float(visual.get("scale", 1.0))))
+            glScalef(scale, scale, scale)
             is_dummy = "dummy" in entity.kind.lower()
             is_goblin = "goblin" in entity.kind.lower()
             is_guard = "guard" in entity.kind.lower()
@@ -270,6 +274,12 @@ class Studio:
                 body = (0.30, 0.43, 0.68)
             else:
                 body = (0.52, 0.48, 0.62)
+            color_code = str(visual.get("color", ""))
+            if len(color_code) == 7 and color_code.startswith("#"):
+                try:
+                    body = tuple(int(color_code[i:i + 2], 16) / 255.0 for i in (1, 3, 5))
+                except ValueError:
+                    pass
 
             if is_dummy:
                 glColor3f(*body)
@@ -640,6 +650,7 @@ class Studio:
         existing.health = item.get("health", 100)
         existing.ai = item.get("ai_mode", "idle")
         existing.direct_control = item.get("possessed_by") is not None
+        existing.visual = item.get("visual", definitions.get(definition_id, {}).get("visual", {}))
         self.world.next_id = max(self.world.next_id, entity_id + 1)
         if self.selected_entity_id is None: self.selected_entity_id = entity_id
 
