@@ -196,6 +196,26 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("1,-1", reloaded.world["terrain"]["chunks"])
         self.assertEqual(reloaded.world["terrain"]["chunks"]["1,-1"]["heights"][4][3], 7.5)
 
+    async def test_entity_collision_separates_overlapping_creatures(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
+        }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "wolf", "position": [0, 0, 0]
+        }))
+        changed = self.session.resolve_entity_collisions()
+        first = self.session.world["entities"]["1"]["position"]
+        second = self.session.world["entities"]["2"]["position"]
+        self.assertIn(1, changed)
+        self.assertGreaterEqual(server.distance(first, second), 0.89)
+
+    async def test_ai_movement_snaps_to_terrain_height(self):
+        self.session.world["terrain"]["heights"][32][32] = 3.0
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
+        }))
+        self.assertAlmostEqual(self.session.world["entities"]["1"]["position"][1], 3.0)
+
     async def test_invalid_vector_is_rejected(self):
         with self.assertRaises(ValueError):
             server.vec3([0, float("nan"), 0])
