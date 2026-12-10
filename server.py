@@ -257,7 +257,13 @@ class Session:
             ground_height = self.terrain_height(new_position[0], new_position[2])
             if ground_height is not None and new_position[1] < ground_height - 0.15:
                 raise ValueError("Player pose is below the terrain surface")
+            requested_position = list(new_position)
             new_position = self.resolve_player_collisions(client["id"], old_position, new_position)
+            if any(abs(new_position[i] - requested_position[i]) > 1e-5 for i in range(3)):
+                await self.send(ws, {"type": "event", "event": "player_state_corrected",
+                                     "revision": self.world["revision"], "data": {
+                                         "player_id": client["id"], "position": new_position,
+                                         "rotation": new_rotation, "reason": "collision"}})
             p["position"] = new_position
             p["rotation"] = new_rotation
             client["last_pose_time"] = now
