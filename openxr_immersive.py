@@ -47,6 +47,10 @@ class OpenXRImmersiveClient:
         pitch_term = max(-1.0, min(1.0, 2.0 * (w * x - y * z)))
         return yaw, math.asin(pitch_term)
 
+    def _tracking_delta(self, local_dx: float, local_forward: float) -> tuple[float, float]:
+        c, sn = math.cos(self.base_yaw), math.sin(self.base_yaw)
+        return local_dx*c + local_forward*sn, -local_dx*sn + local_forward*c
+
     def _sync_root(self, position, recenter=False):
         old = list(self.position)
         self.position = list(position)
@@ -206,9 +210,12 @@ class OpenXRImmersiveClient:
         for hand in self.hand_poses:
             if hand and self.head_origin is not None and self.base_position is not None:
                 hp = hand["position"]
-                hx = self.base_position[0] + hp[0] - self.head_origin[0]
+                local_dx = hp[0] - self.head_origin[0]
+                local_forward = -(hp[2] - self.head_origin[2])
+                world_dx, world_dz = self._tracking_delta(local_dx, local_forward)
+                hx = self.base_position[0] + world_dx
                 hy = self.position[1] + hp[1]
-                hz = self.base_position[2] - hp[2] + self.head_origin[2]
+                hz = -(self.base_position[2] + world_dz)
                 self._append_box(vertices, (hx, hy, hz), (0.11, 0.11, 0.11), (0.95, 0.78, 0.32))
         self.entity_vertices = np.asarray(vertices, dtype=np.float32).reshape((-1, 6))
 
@@ -287,10 +294,13 @@ void main() { out_color = vec4(color, 1.0); }
         projection = Matrix4x4f.create_projection_fov(
             GraphicsAPI.OPENGL, view.fov, 0.05, 350.0
         )
+        local_dx = float(view.pose.position.x) - self.head_origin[0]
+        local_forward = -(float(view.pose.position.z) - self.head_origin[2])
+        world_dx, world_dz = self._tracking_delta(local_dx, local_forward)
         camera_position = xr.Vector3f(
-            self.position[0] + float(view.pose.position.x) - self.head_origin[0],
+            self.position[0] + world_dx,
             self.position[1] + float(view.pose.position.y),
-            -self.position[2] + float(view.pose.position.z) - self.head_origin[2],
+            -(self.position[2] + world_dz),
         )
         scale = xr.Vector3f(1.0, 1.0, 1.0)
         camera_transform = Matrix4x4f.create_translation_rotation_scale(
@@ -470,8 +480,11 @@ void main() { out_color = vec4(color, 1.0); }
             speed = 4.5
             self.base_position[0] += (math.sin(self.yaw)*forward + math.cos(self.yaw)*strafe) * speed * dt
             self.base_position[2] += (math.cos(self.yaw)*forward - math.sin(self.yaw)*strafe) * speed * dt
-        self.position[0] = self.base_position[0] + hp[0] - self.head_origin[0]
-        self.position[2] = self.base_position[2] - hp[2] + self.head_origin[2]
+        local_dx = hp[0] - self.head_origin[0]
+        local_forward = -(hp[2] - self.head_origin[2])
+        world_dx, world_dz = self._tracking_delta(local_dx, local_forward)
+        self.position[0] = self.base_position[0] + world_dx
+        self.position[2] = self.base_position[2] + world_dz
         self.position[1] = self.world.terrain_height(self.position[0], self.position[2])
         if (not self.world.knocked_out and self.world.connected
                 and time.monotonic() - self.last_pose_send >= 1.0/15.0):
