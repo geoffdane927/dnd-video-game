@@ -472,16 +472,19 @@ class VRPreview:
             self.connection.send({"type": "request_chunks", "chunks": needed})
 
     @staticmethod
-    def _head_yaw(orientation: list[float]) -> float:
+    def _head_angles(orientation: list[float]) -> tuple[float, float]:
         x, y, z, w = orientation
-        return -math.atan2(2.0 * (w * y + x * z), 1.0 - 2.0 * (y * y + z * z))
+        yaw = -math.atan2(2.0 * (w * y + x * z), 1.0 - 2.0 * (y * y + z * z))
+        pitch_term = max(-1.0, min(1.0, 2.0 * (w * x - y * z)))
+        pitch = math.asin(pitch_term)
+        return yaw, pitch
 
     def _movement(self, dt: float, keys):
         speed = 7.6 if keys[pygame.K_LSHIFT] else 4.5
         tracked_head = self.openxr.latest().get("head") if self.openxr else None
         if tracked_head:
             head_position = tracked_head["position"]
-            head_yaw = self._head_yaw(tracked_head["orientation"])
+            head_yaw, self.pitch = self._head_angles(tracked_head["orientation"])
             if self.xr_origin is None:
                 self.xr_origin = list(head_position)
                 self.xr_origin_yaw = head_yaw
