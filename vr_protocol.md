@@ -123,6 +123,10 @@ The snapshot contains:
 
 World coordinates use metres as a convention. +Y is up; +X and +Z are horizontal. Entity rotation is Euler radians \`[pitch,yaw,roll]\`. The editor's current terrain is a heightmap, so caves/overhangs are not represented yet. Chunk size is 64 cells / 65 vertices with 2 world units between vertices. Chunk `0,0` spans world X/Z from -64 to +64; each increment in chunk X or Z moves the chunk origin by 128 units. When the DM creates a chunk without supplying heights, the server copies shared border vertices from existing neighbors to prevent seams. If clients provide a custom heightmap, they are responsible for matching its shared edges.
 
+## Server-side movement and collision
+
+NPC movement is simulated by the server at 10 Hz. Server-controlled creatures are snapped to the sampled heightmap surface after movement, and nearby NPC entities receive simple horizontal separation to prevent them occupying the same point. Terrain edits also re-ground affected entities and broadcast updated transforms. This is a basic gameplay safeguard, not a full rigid-body solver. The VR client remains responsible for local headset/controller tracking and should not run a competing NPC simulation. Player locomotion and player-vs-world collision are not yet fully authoritative.
+
 ## Recommended VR client loop
 
 1. Open WebSocket and send \`hello\`.
