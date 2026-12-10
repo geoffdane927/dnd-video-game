@@ -279,6 +279,56 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
                 "type": "set_player_entity", "player_id": second_id, "entity_id": 1
             }))
 
+    async def test_enemy_equips_and_uses_inventory_weapon(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
+        }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "give_item", "entity_id": 1, "item_id": "iron_sword"
+        }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "equip_item", "entity_id": 1, "item_id": "iron_sword"
+        }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "set_ai", "entity_id": 1, "mode": "hostile"
+        }))
+        player_id = self.session.clients[self.player]["id"]
+        self.session.world["players"][player_id]["position"] = [1.5, 0, 0]
+        await self.session.ai_tick()
+        self.assertEqual(self.session.world["entities"]["1"]["equipped_weapon"], "iron_sword")
+        self.assertEqual(self.session.world["players"][player_id]["health"], 88)
+        self.assertTrue(any(m.get("event") == "npc_attack" for m in self.dm.messages if m.get("type") == "event"))
+
+    async def test_enemy_auto_equips_best_owned_weapon(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
+        }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "give_item", "entity_id": 1, "item_id": "wooden_staff"
+        }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "give_item", "entity_id": 1, "item_id": "iron_sword"
+        }))
+        weapon_id, weapon = self.session._equipped_weapon(self.session.world["entities"]["1"])
+        self.assertEqual(weapon_id, "iron_sword")
+        self.assertEqual(weapon["damage"], 12)
+
+    async def test_cannot_equip_unowned_or_non_weapon_item(self):
+        await self.session.handle(self.dm, json.dumps({
+            "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
+        }))
+        with self.assertRaisesRegex(ValueError, "does not own"):
+            await self.session.handle(self.dm, json.dumps({
+                "type": "equip_item", "entity_id": 1, "item_id": "iron_sword"
+            }))
+        await self.session.handle(self.dm, json.dumps({
+            "type": "give_item", "entity_id": 1, "item_id": "health_potion"
+        }))
+        with self.assertRaisesRegex(ValueError, "Only owned weapons"):
+            await self.session.handle(self.dm, json.dumps({
+                "type": "equip_item", "entity_id": 1, "item_id": "health_potion"
+            }))
+
     async def test_hostile_ai_attacks_player_in_range(self):
         await self.session.handle(self.dm, json.dumps({
             "type": "spawn", "creature_id": "goblin", "position": [0, 0, 0]
