@@ -487,7 +487,9 @@ void main() { out_color = vec4(color, 1.0); }
             self.head_origin_yaw = head_yaw
             self.base_position = list(self.position)
             self.base_yaw = self.yaw
-        self.yaw = self.base_yaw + head_yaw - self.head_origin_yaw
+        yaw_delta = math.atan2(math.sin(head_yaw - self.head_origin_yaw),
+                              math.cos(head_yaw - self.head_origin_yaw))
+        self.yaw = self.base_yaw + yaw_delta
         forward, strafe = float(movement[1]), float(movement[0])
         length = math.hypot(forward, strafe)
         if length > 1.0:
