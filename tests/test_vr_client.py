@@ -257,6 +257,10 @@ class PlayerConnectionIntegrationTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.sleep(0.02)
             welcome = next((m for m in received if m.get("type") == "welcome"), None)
             self.assertIsNotNone(welcome)
+            for _ in range(20):
+                if client.connected.is_set():
+                    break
+                await asyncio.sleep(0.01)
             self.assertTrue(client.connected.is_set())
             self.assertEqual(handshakes, [{
                 "type": "hello", "role": "player", "name": "Integration Tester",
