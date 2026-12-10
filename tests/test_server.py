@@ -311,6 +311,7 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         player_id=self.session.clients[self.player]["id"]
         await self.session.handle(self.dm, json.dumps({"type":"give_item","entity_id":2,"item_id":"iron_sword"}))
         await self.session.handle(self.dm, json.dumps({"type":"equip_item","entity_id":2,"item_id":"iron_sword"}))
+        await self.session.handle(self.dm, json.dumps({"type":"give_item","entity_id":1,"item_id":"iron_sword"}))
         await self.session.handle(self.dm, json.dumps({"type":"set_player_entity","player_id":player_id,"entity_id":1}))
         target=self.session.entity(2)
         target["blocking_until"]=server.time.monotonic()+2
