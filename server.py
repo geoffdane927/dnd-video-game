@@ -233,7 +233,7 @@ class Session:
         if kind == "request_snapshot":
             await self.send(ws, {"type": "snapshot", "revision": self.world["revision"], "world": self.world})
             return
-        if role != "dm" and kind not in ("cast_spell", "player_attack", "use_item"):
+        if role != "dm" and kind not in ("cast_spell", "player_attack", "use_item", "request_chunks"):
             raise ValueError("This action requires Dungeon Master permission")
 
         if kind == "spawn":
