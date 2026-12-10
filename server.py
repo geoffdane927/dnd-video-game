@@ -626,9 +626,12 @@ class Session:
                 self._move_toward(entity, target, speed / TICK_RATE)
             await self.broadcast({"type": "event", "event": "entity_state", "data": {
                 "entity_id": entity["id"], "position": entity["position"], "rotation": entity["rotation"]}})
-        for ws, client in list(self.clients.items()):
-            if client.get("role") == "player":
-                continue
+        for entity_id in self.resolve_entity_collisions():
+            entity = self.world["entities"].get(str(entity_id))
+            if entity:
+                await self.broadcast({"type": "event", "event": "entity_state", "data": {
+                    "entity_id": entity["id"], "position": entity["position"],
+                    "rotation": entity["rotation"]}})
 
     def _move_toward(self, entity: dict[str, Any], target: list[float], step: float) -> None:
         dx, dz = target[0] - entity["position"][0], target[2] - entity["position"][2]
