@@ -745,6 +745,19 @@ class Session:
                 entity["blocking_until"] = 0.0
                 await self.emit("combat_action", {"actor_id": entity["id"], "action": "block_end",
                                                    "weapon_id": entity.get("equipped_weapon")})
+            # Decay combat threat so an old hit does not make an NPC chase
+            # a player forever after that player has left the encounter.
+            threat_scores = entity.get("threat")
+            if isinstance(threat_scores, dict):
+                for player_id, score in list(threat_scores.items()):
+                    try:
+                        decayed = max(0.0, float(score) * 0.995)
+                    except (TypeError, ValueError):
+                        decayed = 0.0
+                    if decayed < 0.05:
+                        threat_scores.pop(player_id, None)
+                    else:
+                        threat_scores[player_id] = decayed
             if entity["ai_mode"] == "hostile":
                 players = [p for p in self.world["players"].values() if p.get("health", 0) > 0]
                 if players:
