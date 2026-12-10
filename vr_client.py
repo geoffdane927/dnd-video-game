@@ -14,7 +14,7 @@ from typing import Any
 import numpy as np
 import pygame
 import websockets
-from pygame.locals import DOUBLEBUF, OPENGL, QUIT, KEYDOWN, MOUSEMOTION
+from pygame.locals import DOUBLEBUF, OPENGL, QUIT, KEYDOWN, MOUSEMOTION, MOUSEBUTTONDOWN
 from OpenGL.GL import *
 from OpenGL.GLU import gluLookAt, gluPerspective, gluNewQuadric, gluDeleteQuadric, gluSphere, gluCylinder
 
@@ -498,12 +498,12 @@ class VRPreview:
             message["target_id"] = target["id"]
         self.connection.send(message)
 
-    def _draw_entity(self, entity: dict[str, Any], color):
+    def _draw_entity(self, entity: dict[str, Any], color, scale: float = 1.0):
         position = entity.get("position", [0,0,0])
         glPushMatrix()
         glTranslatef(*position)
         glRotatef(-math.degrees(float(entity.get("rotation", [0,0,0])[1])), 0, 1, 0)
-        scale = 1.0
+        scale = max(0.1, min(5.0, scale))
         glScalef(scale, scale, scale)
         glColor3f(*color)
         glPushMatrix()
@@ -512,6 +512,7 @@ class VRPreview:
         glPopMatrix()
         glPushMatrix()
         glTranslatef(0, 0.25, 0)
+        glRotatef(-90, 1, 0, 0)
         gluCylinder(self.quadric, 0.28, 0.20, 1.05, 10, 1)
         glPopMatrix()
         glPopMatrix()
@@ -526,8 +527,10 @@ class VRPreview:
                      math.cos(self.yaw)*math.cos(self.pitch))
         gluLookAt(*eye, eye[0]+direction[0], eye[1]+direction[1],
                   eye[2]+direction[2], 0, 1, 0)
+        glDisable(GL_LIGHTING)
         for display_list in self.terrain_lists.values():
             glCallList(display_list)
+        glEnable(GL_LIGHTING)
         for entity in self.world.entities.values():
             if not entity.get("alive", True):
                 continue
@@ -542,7 +545,7 @@ class VRPreview:
                     color = (0.75, 0.72, 0.62)
             else:
                 color = {"hostile": (0.72,0.18,0.15), "friendly": (0.2,0.45,0.85)}.get(team, (0.7,0.7,0.7))
-            self._draw_entity(entity, color)
+            self._draw_entity(entity, color, float(visual.get("scale", 1.0)))
         for player_id, player in self.world.players.items():
             if player_id == self.world.client_id:
                 continue
@@ -562,6 +565,8 @@ class VRPreview:
                         dx, dy = event.rel
                         self.yaw += dx * 0.0025
                         self.pitch = max(-1.35, min(1.35, self.pitch - dy * 0.0025))
+                    elif event.type == MOUSEBUTTONDOWN and event.button == 1:
+                        self._attack()
                     elif event.type == KEYDOWN:
                         if event.key == pygame.K_ESCAPE:
                             self.running = False
