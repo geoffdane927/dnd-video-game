@@ -70,6 +70,46 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(pong["time"], 12345)
                 self.assertIsInstance(pong["server_time"], (int, float))
 
+    async def test_real_websocket_replicates_player_and_dm_world_changes(self):
+        async with websockets.serve(self.session.connection, "127.0.0.1", 0,
+                                    max_size=server.MAX_MESSAGE_BYTES) as listener:
+            port = listener.sockets[0].getsockname()[1]
+            async with websockets.connect(f"ws://127.0.0.1:{port}") as dm_ws:
+                await dm_ws.send(json.dumps({
+                    "type": "hello", "role": "dm", "name": "Network DM",
+                    "token": "test-only-secret"
+                }))
+                self.assertEqual(json.loads(await dm_ws.recv())["type"], "welcome")
+                async with websockets.connect(f"ws://127.0.0.1:{port}") as player_ws:
+                    await player_ws.send(json.dumps({
+                        "type": "hello", "role": "player", "name": "Network Player"
+                    }))
+                    self.assertEqual(json.loads(await player_ws.recv())["type"], "welcome")
+                    await player_ws.send(json.dumps({
+                        "type": "player_state", "position": [1.0, 0.0, 1.0],
+                        "rotation": [0.0, 0.5, 0.0]
+                    }))
+                    player_state = None
+                    for _ in range(4):
+                        message = json.loads(await asyncio.wait_for(dm_ws.recv(), timeout=2))
+                        if message.get("event") == "player_state":
+                            player_state = message["data"]
+                            break
+                    self.assertIsNotNone(player_state)
+                    self.assertEqual(player_state["position"], [1.0, 0.0, 1.0])
+
+                    await dm_ws.send(json.dumps({
+                        "type": "spawn", "creature_id": "goblin", "position": [5.0, 0.0, 5.0]
+                    }))
+                    spawned = None
+                    for _ in range(4):
+                        message = json.loads(await asyncio.wait_for(player_ws.recv(), timeout=2))
+                        if message.get("event") == "entity_spawned":
+                            spawned = message["data"]["entity"]
+                            break
+                    self.assertIsNotNone(spawned)
+                    self.assertEqual(spawned["definition_id"], "goblin")
+
     async def test_real_websocket_rejects_invalid_dm_token(self):
         async with websockets.serve(self.session.connection, "127.0.0.1", 0,
                                     max_size=server.MAX_MESSAGE_BYTES) as listener:
