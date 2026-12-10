@@ -53,6 +53,24 @@ def distance(a: list[float], b: list[float]) -> float:
     return math.sqrt(sum((a[i] - b[i]) ** 2 for i in range(3)))
 
 
+def clean_visual(definition: dict[str, Any], allowed: tuple[str, ...]) -> dict[str, Any]:
+    raw = definition.get("visual", {})
+    if not isinstance(raw, dict):
+        raise ValueError("visual must be an object")
+    result = {}
+    for key in allowed:
+        if key not in raw:
+            continue
+        if key == "scale":
+            value = float(raw[key])
+            if not math.isfinite(value):
+                raise ValueError("visual scale must be finite")
+            result[key] = max(0.05, min(20.0, value))
+        else:
+            result[key] = str(raw[key])[:64]
+    return result
+
+
 class Session:
     def __init__(self) -> None:
         self.world: dict[str, Any] = {
@@ -409,7 +427,8 @@ class Session:
                      "speed": max(0, min(100, float(definition.get("speed", 2)))),
                      "team": definition.get("team", "neutral"),
                      "damage": max(0, min(10000, float(definition.get("damage", 0)))),
-                     "aggro": max(0, min(1000, float(definition.get("aggro", 0))))}
+                     "aggro": max(0, min(1000, float(definition.get("aggro", 0)))),
+                     "visual": clean_visual(definition, ("model_id", "animation_set", "color", "scale"))}
             if clean["team"] not in ("friendly", "hostile", "neutral"):
                 raise ValueError("team must be friendly, hostile, or neutral")
             self.world["definitions"]["creatures"][definition_id] = clean
@@ -423,7 +442,8 @@ class Session:
                      "type": str(definition.get("type", "misc"))[:24],
                      "damage": max(0, min(10000, float(definition.get("damage", 0)))),
                      "heal": max(0, min(10000, float(definition.get("heal", 0)))),
-                     "range": max(0, min(1000, float(definition.get("range", 0))))}
+                     "range": max(0, min(1000, float(definition.get("range", 0)))),
+                     "visual": clean_visual(definition, ("model_id", "icon_id", "color", "scale"))}
             self.world["definitions"]["items"][definition_id] = clean
             await self.emit("definition_updated", {"category": "item", "id": definition_id, "definition": clean})
         elif kind == "define_spell":
@@ -436,7 +456,8 @@ class Session:
                      "damage": max(0, min(10000, float(definition.get("damage", 0)))),
                      "heal": max(0, min(10000, float(definition.get("heal", 0)))),
                      "range": max(0, min(1000, float(definition.get("range", 10)))),
-                     "cooldown": max(0, min(3600, float(definition.get("cooldown", 1))))}
+                     "cooldown": max(0, min(3600, float(definition.get("cooldown", 1)))),
+                     "visual": clean_visual(definition, ("effect_id", "particle_style", "color"))}
             self.world["definitions"]["spells"][definition_id] = clean
             await self.emit("definition_updated", {"category": "spell", "id": definition_id, "definition": clean})
         elif kind == "give_item":
