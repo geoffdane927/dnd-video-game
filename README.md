@@ -95,7 +95,7 @@ python dm_client.py
 
 Try these commands in the DM console:
 
-\`\`\`text
+```text
 spawn goblin 4 0 8
 spawn wolf 10 0 12
 ai 1 hostile
@@ -104,16 +104,10 @@ possess 1
 move 1 2 0 2
 release
 damage 2 10
-save
-ai 1 hostile
-ai 2 wander
-possess 1
-move 1 2 0 2
-release
-damage 2 10
+give 1 iron_sword
 save
 snapshot
-\`\`\`
+```
 
 The initial creature templates are \`goblin\`, \`guard\`, \`wolf\`, \`skeleton\`, and \`dummy\`. Available starter items are \`iron_sword\`, \`wooden_staff\`, and \`health_potion\`; starter spells are \`fire_bolt\`, \`heal\`, and \`frost_nova\`.
 
