@@ -198,6 +198,15 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
             }))
         self.assertEqual(self.session.world["players"][player_id]["position"], [8.0, 0.0, 0.0])
 
+    async def test_player_cannot_move_below_terrain_surface(self):
+        player_id = self.session.clients[self.player]["id"]
+        self.session.world["terrain"]["heights"][32][32] = 3.0
+        with self.assertRaisesRegex(ValueError, "below the terrain surface"):
+            await self.session.handle(self.player, json.dumps({
+                "type": "player_state", "position": [0, 2.5, 0], "rotation": [0, 0, 0]
+            }))
+        self.assertEqual(self.session.world["players"][player_id]["position"], [0.0, 0.0, 0.0])
+
     async def test_knocked_out_player_cannot_move(self):
         player_id = self.session.clients[self.player]["id"]
         self.session.world["players"][player_id]["health"] = 0
@@ -225,6 +234,13 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.session.world["players"][player_id]["health"], 100)
         self.assertEqual(self.session.world["entities"]["1"]["health"], 65)
         self.assertTrue(self.session.world["entities"]["1"]["alive"])
+
+    async def test_respawn_uses_current_terrain_height(self):
+        player_id = self.session.clients[self.player]["id"]
+        self.session.world["terrain"]["heights"][32][32] = 2.25
+        self.session.world["players"][player_id]["health"] = 0
+        await self.session.handle(self.player, json.dumps({"type": "player_respawn"}))
+        self.assertEqual(self.session.world["players"][player_id]["position"], [0.0, 2.25, 0.0])
 
     async def test_character_cannot_be_assigned_to_two_players(self):
         await self.session.handle(self.dm, json.dumps({
