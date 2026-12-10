@@ -102,6 +102,7 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
         await self.session.handle(self.dm, json.dumps({
             "type": "set_player_entity", "player_id": player_id, "entity_id": 1
         }))
+        self.session.clients[self.player]["last_pose_time"] = server.time.monotonic() - 1.0
         await self.session.handle(self.player, json.dumps({
             "type": "player_state", "position": [5, 0, 7], "rotation": [0, 1.5, 0]
         }))
@@ -152,6 +153,23 @@ class ServerProtocolTests(unittest.IsolatedAsyncioTestCase):
             "type": "cast_spell", "caster_id": 1, "spell_id": "frost_nova"
         }))
         self.assertEqual(self.session.world["entities"]["2"]["health"], 14)
+
+    async def test_player_cannot_teleport_with_pose_update(self):
+        player_id = self.session.clients[self.player]["id"]
+        self.session.clients[self.player]["last_pose_time"] = server.time.monotonic()
+        with self.assertRaisesRegex(ValueError, "speed limit"):
+            await self.session.handle(self.player, json.dumps({
+                "type": "player_state", "position": [100, 0, 0], "rotation": [0, 0, 0]
+            }))
+        self.assertEqual(self.session.world["players"][player_id]["position"], [0.0, 0.0, 0.0])
+
+    async def test_knocked_out_player_cannot_move(self):
+        player_id = self.session.clients[self.player]["id"]
+        self.session.world["players"][player_id]["health"] = 0
+        with self.assertRaisesRegex(ValueError, "Knocked-out players cannot move"):
+            await self.session.handle(self.player, json.dumps({
+                "type": "player_state", "position": [1, 0, 0], "rotation": [0, 0, 0]
+            }))
 
     async def test_player_cannot_respawn_while_alive(self):
         with self.assertRaisesRegex(ValueError, "only respawn after being knocked out"):
