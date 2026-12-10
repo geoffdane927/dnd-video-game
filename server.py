@@ -57,6 +57,12 @@ def distance(a: list[float], b: list[float]) -> float:
     return math.sqrt(sum((a[i] - b[i]) ** 2 for i in range(3)))
 
 
+def rotation3(value: Any) -> list[float]:
+    """Validate an Euler rotation in radians and wrap angles to [-pi, pi]."""
+    angles = vec3(value, "rotation")
+    return [math.remainder(angle, math.tau) for angle in angles]
+
+
 def clean_visual(definition: dict[str, Any], allowed: tuple[str, ...]) -> dict[str, Any]:
     raw = definition.get("visual", {})
     if not isinstance(raw, dict):
@@ -233,7 +239,7 @@ class Session:
             if p["health"] <= 0:
                 raise ValueError("Knocked-out players cannot move; request respawn")
             new_position = vec3(msg.get("position"))
-            new_rotation = vec3(msg.get("rotation", [0, 0, 0]), "rotation")
+            new_rotation = rotation3(msg.get("rotation", [0, 0, 0]))
             now = time.monotonic()
             elapsed = max(0.0, min(1.0, now - client.get("last_pose_time", now)))
             old_position = p["position"]
@@ -360,7 +366,7 @@ class Session:
             entity = self.entity(msg.get("entity_id"))
             entity["position"] = vec3(msg.get("position"))
             self.snap_entity_to_ground(entity)
-            entity["rotation"] = vec3(msg.get("rotation", entity.get("rotation", [0, 0, 0])), "rotation")
+            entity["rotation"] = rotation3(msg.get("rotation", entity.get("rotation", [0, 0, 0])))
             await self.emit("entity_moved", {"entity_id": entity["id"], "position": entity["position"], "rotation": entity["rotation"]})
         elif kind == "damage":
             entity = self.entity(msg.get("entity_id"))
