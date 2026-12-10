@@ -47,6 +47,21 @@ class OpenXRImmersiveClient:
         pitch_term = max(-1.0, min(1.0, 2.0 * (w * x - y * z)))
         return yaw, math.asin(pitch_term)
 
+    def _world_orientation(self, orientation, xr):
+        # Convert the headset's local tracking heading into the assigned character's
+        # world heading while preserving the live pitch, roll, and yaw deltas.
+        offset = self.head_origin_yaw - self.base_yaw
+        half = offset * 0.5
+        c, sn = math.cos(half), math.sin(half)
+        x, y, z, w = (float(orientation.x), float(orientation.y),
+                      float(orientation.z), float(orientation.w))
+        result = xr.Quaternionf()
+        result.x = c*x + sn*z
+        result.y = c*y + sn*w
+        result.z = c*z - sn*x
+        result.w = c*w - sn*y
+        return result
+
     def _tracking_delta(self, local_dx: float, local_forward: float) -> tuple[float, float]:
         c, sn = math.cos(self.base_yaw), math.sin(self.base_yaw)
         return local_dx*c + local_forward*sn, -local_dx*sn + local_forward*c
@@ -303,8 +318,9 @@ void main() { out_color = vec4(color, 1.0); }
             -(self.position[2] + world_dz),
         )
         scale = xr.Vector3f(1.0, 1.0, 1.0)
+        world_orientation = self._world_orientation(view.pose.orientation, xr)
         camera_transform = Matrix4x4f.create_translation_rotation_scale(
-            camera_position, view.pose.orientation, scale
+            camera_position, world_orientation, scale
         )
         view_matrix = Matrix4x4f.invert_rigid_body(camera_transform)
         mvp = projection @ view_matrix
