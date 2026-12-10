@@ -596,10 +596,14 @@ class Session:
                 raise ValueError("You do not have that item")
             if float(item.get("heal", 0)) <= 0:
                 raise ValueError("This item has no usable effect")
+            before = user["health"]
             user["health"] = min(user["max_health"], user["health"] + float(item["heal"]))
             user["inventory"].remove(item_id)
-            await self.emit("entity_healed", {"entity_id": user["id"], "amount": item["heal"],
+            actual_healing = user["health"] - before
+            await self.emit("entity_healed", {"entity_id": user["id"], "amount": actual_healing,
                                               "health": user["health"]})
+            for synced_player in self.sync_player_from_entity(user):
+                await self.emit("player_health_changed", {"player": synced_player})
             await self.emit("inventory_changed", {"entity_id": user["id"], "inventory": user["inventory"]})
         elif kind == "cast_spell":
             caster = self.entity(msg.get("caster_id"))
@@ -639,6 +643,8 @@ class Session:
                     if actual_healing > 0:
                         await self.emit("entity_healed", {"entity_id": affected["id"], "amount": actual_healing,
                                                           "health": affected["health"]})
+                for synced_player in self.sync_player_from_entity(affected):
+                    await self.emit("player_health_changed", {"player": synced_player})
             await self.emit("spell_cast", {"caster_id": caster["id"], "target_id": target_id,
                                            "spell_id": spell_id, "origin": caster["position"],
                                            "affected_ids": [e["id"] for e in targets]})
@@ -659,9 +665,33 @@ class Session:
                        for other in self.world["players"].values()):
                     raise ValueError("That character is already assigned to another player")
             player["entity_id"] = new_entity_id
+            if new_entity_id is None:
+                player["health"], player["max_health"] = 100, 100
+            else:
+                player["health"] = entity["health"]
+                player["max_health"] = entity["max_health"]
             await self.emit("player_updated", {"player": player})
         else:
             raise ValueError(f"Unknown message type: {kind}")
+
+    def sync_player_from_entity(self, entity: dict[str, Any]) -> list[dict[str, Any]]:
+        """Keep a player's health bar in sync with their assigned world character."""
+        synced = []
+        for player in self.world["players"].values():
+            if player.get("entity_id") == entity["id"]:
+                player["health"] = entity["health"]
+                player["max_health"] = entity["max_health"]
+                synced.append(player)
+        return synced
+
+    def sync_entity_from_player(self, player: dict[str, Any]):
+        """Mirror player combat damage onto their assigned character entity."""
+        entity_id = player.get("entity_id")
+        entity = self.world["entities"].get(str(entity_id)) if entity_id is not None else None
+        if entity:
+            entity["health"] = player["health"]
+            entity["alive"] = player["health"] > 0
+        return entity
 
     def terrain_height(self, world_x: float, world_z: float):
         terrain = self.world["terrain"]
@@ -870,6 +900,10 @@ class Session:
                                         "target_position": destination,
                                         "speed": weapon_def.get("projectile_speed", 22.0), "damage": damage})
                                     target["health"] = max(0, target["health"] - damage)
+                                    avatar = self.sync_entity_from_player(target)
+                                    if avatar:
+                                        await self.emit("entity_damaged", {"entity_id": avatar["id"],
+                                            "amount": damage, "health": avatar["health"], "alive": avatar["alive"]})
                                     entity.setdefault("threat", {})[target["id"]] = entity.get("threat", {}).get(target["id"], 0.0) + damage
                                     await self.emit("player_damaged", {"client_id": target["id"],
                                         "entity_id": entity["id"], "item_id": weapon_id,
@@ -915,6 +949,10 @@ class Session:
                                     self.last_attack[key] = now
                                     damage = max(0.0, float(definition.get("damage", 0)))
                                     target["health"] = max(0, target["health"] - damage)
+                                    avatar = self.sync_entity_from_player(target)
+                                    if avatar:
+                                        await self.emit("entity_damaged", {"entity_id": avatar["id"],
+                                            "amount": damage, "health": avatar["health"], "alive": avatar["alive"]})
                                     await self.emit("player_damaged", {"client_id": target["id"],
                                         "entity_id": entity["id"], "amount": damage,
                                         "health": target["health"], "knocked_out": target["health"] <= 0})
@@ -968,6 +1006,8 @@ class Session:
                                 target["last_hit_time"] = now
                                 await self.emit("entity_damaged", {"entity_id": target["id"],
                                     "amount": damage, "health": target["health"], "alive": target["alive"]})
+                                for synced_player in self.sync_player_from_entity(target):
+                                    await self.emit("player_health_changed", {"player": synced_player})
                                 await self.emit("npc_attack", {"attacker_id": entity["id"],
                                     "target_id": target["id"], "item_id": weapon_id,
                                     "damage": damage, "attack_type": "companion"})
