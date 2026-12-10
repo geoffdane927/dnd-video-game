@@ -39,13 +39,9 @@ class WorldStateTests(unittest.TestCase):
         yaw, pitch = VRPreview._head_angles([0.0, 0.0, 0.0, 1.0])
         self.assertAlmostEqual(yaw, 0.0)
         self.assertAlmostEqual(pitch, 0.0)
-        half = 0.25 * 3.141592653589793
-        yaw, pitch = VRPreview._head_angles([0.0, 0.0, 0.0, 1.0])
-        self.assertAlmostEqual(yaw, 0.0)
-        self.assertAlmostEqual(pitch, 0.0)
-        half = 3.141592653589793 / 4.0
+        half = math.pi / 4.0
         yaw, pitch = VRPreview._head_angles([0.0, math.sin(half), 0.0, math.cos(half)])
-        self.assertAlmostEqual(yaw, -3.141592653589793 / 2.0)
+        self.assertAlmostEqual(yaw, -math.pi / 2.0)
         self.assertAlmostEqual(pitch, 0.0)
 
     def test_snapshot_builds_local_player_and_world(self):
