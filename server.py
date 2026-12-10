@@ -778,6 +778,9 @@ class Session:
                                         "entity_id": entity["id"], "item_id": weapon_id,
                                         "amount": damage, "health": target["health"],
                                         "knocked_out": target["health"] <= 0})
+                                    await self.emit("npc_attack", {"attacker_id": entity["id"],
+                                        "target_player_id": target["id"], "item_id": weapon_id,
+                                        "damage": damage, "attack_type": "ranged"})
                             else:
                                 key = f"npc:{entity['id']}:{target['id']}:{weapon_id}"
                                 cooldown = max(0.1, min(30.0, float(weapon_def.get("cooldown", 0.55))))
@@ -793,6 +796,9 @@ class Session:
                                         "entity_id": entity["id"], "item_id": weapon_id,
                                         "amount": damage, "health": target["health"],
                                         "knocked_out": target["health"] <= 0})
+                                    await self.emit("npc_attack", {"attacker_id": entity["id"],
+                                        "target_player_id": target["id"], "item_id": weapon_id,
+                                        "damage": damage, "attack_type": "melee"})
                                 # Briefly raise a sword/staff guard between attacks when a player is close.
                                 if (target_distance < 3.2 and entity.get("blocking_until", 0.0) <= now
                                         and now >= entity.get("next_block_time", 0.0)):
@@ -801,6 +807,21 @@ class Session:
                                     await self.emit("combat_action", {"actor_id": entity["id"],
                                         "action": "block_start", "weapon_id": weapon_id,
                                         "target_player_id": target["id"], "duration": 0.65})
+                        else:
+                            if target_distance > 1.6:
+                                self._move_toward(entity, target["position"], speed / TICK_RATE)
+                            else:
+                                key = f"{entity['id']}:{target['id']}"
+                                if now - self.last_attack.get(key, 0.0) >= 1.25:
+                                    self.last_attack[key] = now
+                                    damage = max(0.0, float(definition.get("damage", 0)))
+                                    target["health"] = max(0, target["health"] - damage)
+                                    await self.emit("player_damaged", {"client_id": target["id"],
+                                        "entity_id": entity["id"], "amount": damage,
+                                        "health": target["health"], "knocked_out": target["health"] <= 0})
+                                    await self.emit("npc_attack", {"attacker_id": entity["id"],
+                                        "target_player_id": target["id"], "damage": damage,
+                                        "attack_type": "unarmed"})
             elif entity["ai_mode"] == "follow":
                 target = self.world["entities"].get(str(entity.get("ai_target")))
                 if target and distance(entity["position"], target["position"]) > 1.5:
